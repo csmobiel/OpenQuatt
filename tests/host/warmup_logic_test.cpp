@@ -85,6 +85,40 @@ static void test_trigger_and_comfort_boundaries() {
   assert(state.offset_c == 0.0f);
 }
 
+static void test_zero_trigger_requires_normal_demand_and_starts_without_raise() {
+  Settings settings;
+  settings.trigger_c = 0.0f;
+  auto in = input();
+  in.room_c = 18.3f;
+  in.requested_c = 22.0f;
+  auto state = evaluate(in, settings, {});
+  assert(!state.active);  // A low room temperature alone cannot start the session.
+  in.normal_heat_demand = true;
+  state = evaluate(in, settings, state);
+  assert(state.active && std::fabs(state.target_c - 18.4f) < 0.0001f);
+
+  in = input();
+  in.room_c = 18.3f;
+  in.requested_c = 22.0f;
+  in.normal_heat_demand = true;
+  state = evaluate(in, settings, {});  // First valid snapshot may begin a qualified session.
+  assert(state.active && std::fabs(state.target_c - 18.4f) < 0.0001f);
+  for (float invalid : {0.1f, 0.2f, 0.3f, 0.4f, -0.1f, 5.1f}) {
+    settings.trigger_c = invalid;
+    assert(!valid_settings(settings));
+  }
+  settings.trigger_c = 0.0f;
+  assert(valid_settings(settings));
+}
+
+static void test_duration_storage_values_and_integer_validation() {
+  for (float hours : {1.0f, 8.0f, 24.0f}) assert(duration_hours(hours) == static_cast<uint8_t>(hours));
+  for (float hours : {0.0f, 1.5f, 24.1f, NAN}) assert(duration_hours(hours) == 0U);
+  float saved[6] = {1, 0.0f, 0.1f, 45, 0.5f, 24};
+  normalize_stored_settings(saved);
+  assert(saved[1] == 0.0f && saved[5] == 24.0f && saved[0] == 1.0f);
+}
+
 static void test_independent_decimal_step_inputs() {
   const Settings settings;
   auto in = input();
@@ -301,7 +335,7 @@ static void test_persisted_settings_fail_closed() {
   float valid[6] = {1, 2, 0.2f, 60, 1, 12};
   normalize_stored_settings(valid);
   assert(valid[0] == 1 && valid[1] == 2 && valid[2] == 0.2f);
-  assert(valid[3] == 60 && valid[4] == 0.5f && valid[5] == 8);
+  assert(valid[3] == 60 && valid[4] == 0.5f && valid[5] == 12);
   float bad_permission[6] = {2, 2, 0.2f, 60, 1, 12};
   normalize_stored_settings(bad_permission);
   assert(bad_permission[0] == 0);
@@ -315,6 +349,8 @@ int main() {
   test_persisted_settings_fail_closed();
   test_fixed_target_and_acceleration();
   test_trigger_and_comfort_boundaries();
+  test_zero_trigger_requires_normal_demand_and_starts_without_raise();
+  test_duration_storage_values_and_integer_validation();
   test_target_changes_and_interruption();
   test_sources_modes_stale_and_restart();
   test_rollover_and_invalid_settings();

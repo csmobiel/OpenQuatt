@@ -1,0 +1,39 @@
+name: Prepare upstream stable candidate
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: upstream-stable-candidate
+jobs:
+  prepare:
+    if: github.repository == 'csmobiel/OpenQuatt'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge the official stable tag on a review branch and request CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/OpenQuatt/OpenQuatt/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags https://github.com/OpenQuatt/OpenQuatt.git "refs/tags/$tag"
+          rev=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if git merge-base --is-ancestor "$rev" HEAD; then exit 0; fi
+          branch="candidate/upstream-$tag-$(git rev-parse --short=12 HEAD)"
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then gh workflow run ci-build.yml --ref "$branch"; fi
+            exit 0
+          fi
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-edit --no-ff "$rev"
+          git push origin "HEAD:refs/heads/$branch"
+          gh workflow run ci-build.yml --ref "$branch"

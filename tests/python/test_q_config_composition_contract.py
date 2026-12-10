@@ -162,7 +162,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
 
             self.assertEqual(
                 main_url,
-                f"https://github.com/OpenQuatt/OpenQuatt/releases/latest/download/openquatt-heatpump-controller-q-{topology}-ota.manifest.json",
+                f"https://github.com/csmobiel/OpenQuatt/releases/latest/download/openquatt-heatpump-controller-q-{topology}-ota.manifest.json",
             )
             self.assertEqual(
                 dev_url,
@@ -170,7 +170,7 @@ class QConfigCompositionContractTest(unittest.TestCase):
             )
             self.assertEqual(
                 alternate_main_url,
-                f"https://github.com/OpenQuatt/OpenQuatt/releases/latest/download/openquatt-heatpump-controller-q-{alternate}-ota.manifest.json",
+                f"https://github.com/csmobiel/OpenQuatt/releases/latest/download/openquatt-heatpump-controller-q-{alternate}-ota.manifest.json",
             )
             self.assertEqual(
                 alternate_dev_url,

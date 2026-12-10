@@ -119,9 +119,12 @@ niet gehaald, dan groeit een aparte boost; het tussendoel blijft staan.
 Na iedere behaalde stap wordt de boost nul. Het regeldoel blijft begrensd op
 de thermostaattemperatuur.
 
-Alleen inschakelen start geen sessie voor een eerdere thermostaatverhoging.
-Bij bereiken van het echte thermostaatdoel of na 8 uur neemt de normale regeling
-over. Opwarmen kan langer duren; een energiebesparing is niet gegarandeerd.
+Bij startgrens **0,5–5,0 °C** start alleen een nieuwe thermostaatverhoging de
+sessie. Bij **0,0 °C** warmt de functie geleidelijk op zodra de normale regeling
+warmtevraag heeft. De normale starttoestemming en beveiligingen blijven gelden.
+Bij bereiken van het echte thermostaatdoel of na de ingestelde limiet (1–24 uur,
+standaard 8 uur) neemt de normale regeling over. Opwarmen kan langer duren; een
+energiebesparing is niet gegarandeerd.
 De stooklijn gebruikt deze functie niet.
 
 Zie [Geleidelijk opwarmen instellen](../web-app/instellingen.md#geleidelijk-opwarmen-na-nachtverlaging)

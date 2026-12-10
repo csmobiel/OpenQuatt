@@ -21,12 +21,16 @@ enum class Status : uint8_t {
 };
 
 inline constexpr float MAX_OFFSET_C = 0.5f;
-inline constexpr uint32_t MAX_DURATION_MS = 8UL * 3600000UL;
+inline constexpr uint8_t DEFAULT_MAX_HOURS = 8U;
+inline constexpr uint8_t MAX_HOURS = 24U;
+inline constexpr uint32_t MAX_DURATION_MS = DEFAULT_MAX_HOURS * 3600000UL;
+inline constexpr uint32_t MAX_SUPPORTED_DURATION_MS = MAX_HOURS * 3600000UL;
 
 struct Settings {
   float trigger_c = 1.5f;
   float step_c = 0.1f;
   uint32_t step_ms = 45UL * 60000UL;
+  uint8_t max_hours = DEFAULT_MAX_HOURS;
 };
 
 struct Input {
@@ -39,6 +43,7 @@ struct Input {
   float room_c = NAN;
   float requested_c = NAN;
   float comfort_below_c = NAN;
+  bool normal_heat_demand = false;
 };
 
 struct State {
@@ -52,13 +57,20 @@ struct State {
   uint32_t started_ms = 0;
   uint32_t step_started_ms = 0;
   Status status = Status::IDLE;
+  bool timeout_lockout = false;
 };
 
 static_assert(sizeof(State) <= 48U, "Warmup session must remain small and allocation-free");
 static_assert(sizeof(float) == 4U, "Persisted warmup layout requires 32-bit floats");
 
+inline bool valid_trigger(float trigger_c) {
+  return std::isfinite(trigger_c) &&
+         (trigger_c == 0.0f || (trigger_c >= 0.5f && trigger_c <= 5.0f &&
+                                std::fabs(trigger_c * 10.0f - std::round(trigger_c * 10.0f)) < 0.0001f));
+}
+
 inline bool valid_settings(const Settings& s) {
-  return std::isfinite(s.trigger_c) && s.trigger_c >= 0.5f && s.trigger_c <= 5.0f && std::isfinite(s.step_c) &&
+  return valid_trigger(s.trigger_c) && s.max_hours >= 1U && s.max_hours <= MAX_HOURS && std::isfinite(s.step_c) &&
          s.step_c >= 0.1f && s.step_c <= 0.5f && s.step_ms >= 5UL * 60000UL && s.step_ms <= 120UL * 60000UL;
 }
 
@@ -66,25 +78,32 @@ inline uint32_t duration_ms(float value, float scale, float low, float high) {
   return std::isfinite(value) && value >= low && value <= high ? static_cast<uint32_t>(value * scale) : 0;
 }
 
+inline uint8_t duration_hours(float value) {
+  return std::isfinite(value) && value >= 1.0f && value <= MAX_HOURS && std::floor(value) == value
+             ? static_cast<uint8_t>(value)
+             : 0U;
+}
+
 // Persisted layout: enabled, trigger, step, step minutes, maximum offset,
 // maximum hours. Invalid storage resets the entire block with permission off.
 inline void normalize_stored_settings(float (&saved)[6]) {
   const Settings settings{saved[1], saved[2], duration_ms(saved[3], 60000.0f, 5.0f, 120.0f)};
-  const bool legacy_limits_valid = std::isfinite(saved[4]) && saved[4] >= 0.1f && saved[4] <= 2.0f &&
-                                   duration_ms(saved[5], 3600000.0f, 1.0f, 24.0f) != 0;
+  const bool legacy_limits_valid =
+      std::isfinite(saved[4]) && saved[4] >= 0.1f && saved[4] <= 2.0f && duration_hours(saved[5]) != 0U;
   if ((saved[0] == 0.0f || saved[0] == 1.0f) && valid_settings(settings) && legacy_limits_valid) {
-    // Preserve valid settings from the draft layout, but fix v1 safety limits.
+    // Preserve valid settings from the draft layout and fix the v1 boost limit.
     saved[4] = MAX_OFFSET_C;
-    saved[5] = 8.0f;
     return;
   }
   const float defaults[6] = {0.0f, 1.5f, 0.1f, 45.0f, 0.5f, 8.0f};
   for (int i = 0; i < 6; ++i) saved[i] = defaults[i];
 }
 
-inline State cancel(Status status) {
+inline State cancel(Status status, bool timeout_lockout = false, float last_requested_c = NAN) {
   State state;
   state.status = status;
+  state.timeout_lockout = timeout_lockout;
+  state.last_requested_c = last_requested_c;
   return state;
 }
 
@@ -92,21 +111,33 @@ inline State cancel(Status status) {
 // A cancelled session never establishes a baseline from unavailable input.
 inline State evaluate(const Input& in, const Settings& settings, State state) {
   if (!in.enabled) return cancel(Status::DISABLED);
-  if (!in.automatic_heating) return cancel(Status::MODE_CHANGED);
+  if (!in.automatic_heating) return cancel(Status::MODE_CHANGED, state.timeout_lockout, state.last_requested_c);
   if (!in.fresh || in.room_source == 0 || in.setpoint_source == 0 || !std::isfinite(in.room_c) ||
       !std::isfinite(in.requested_c) || in.requested_c <= 0.0f || !std::isfinite(in.comfort_below_c) ||
       in.comfort_below_c < 0.0f || !valid_settings(settings))
-    return cancel(Status::INPUT_UNAVAILABLE);
+    return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c);
+
+  if (state.timeout_lockout && (std::fabs(in.requested_c - state.last_requested_c) > 0.01f ||
+                                in.room_c > in.requested_c - in.comfort_below_c + 0.0001f))
+    state.timeout_lockout = false;
 
   const bool source_changed =
       state.initialized && (state.room_source != in.room_source || state.setpoint_source != in.setpoint_source);
   if (!state.initialized || source_changed) {
     const Status status = source_changed ? Status::SOURCE_CHANGED : state.status;
-    state = cancel(status);
+    const bool may_start_zero = settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout;
+    state = cancel(status, state.timeout_lockout, state.last_requested_c);
     state.initialized = true;
     state.room_source = in.room_source;
     state.setpoint_source = in.setpoint_source;
     state.last_requested_c = in.requested_c;
+    if (may_start_zero) {
+      state.active = true;
+      state.status = Status::WARMING;
+      state.started_ms = in.now_ms;
+      state.step_started_ms = in.now_ms;
+      state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
+    }
     return state;
   }
 
@@ -119,10 +150,20 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   } else if (state.active && comfortable) {
     state.active = false;
     state.status = Status::COMFORT_REACHED;
-  } else if (state.active && static_cast<uint32_t>(in.now_ms - state.started_ms) >= MAX_DURATION_MS) {
+  } else if (state.active && static_cast<uint32_t>(in.now_ms - state.started_ms) >=
+                                 static_cast<uint32_t>(settings.max_hours) * 3600000UL) {
     state.active = false;
     state.status = Status::TIME_LIMIT;
-  } else if (!state.active && change_c > 0.0001f && in.requested_c - in.room_c > settings.trigger_c + 0.0001f) {
+    state.timeout_lockout = true;
+  } else if (!state.active && settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout) {
+    state.active = true;
+    state.status = Status::WARMING;
+    state.offset_c = 0.0f;
+    state.started_ms = in.now_ms;
+    state.step_started_ms = in.now_ms;
+    state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
+  } else if (!state.active && settings.trigger_c >= 0.5f && change_c > 0.0001f &&
+             in.requested_c - in.room_c > settings.trigger_c + 0.0001f) {
     state.active = true;
     state.status = Status::WARMING;
     state.offset_c = 0.0f;
