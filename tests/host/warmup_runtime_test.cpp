@@ -36,7 +36,7 @@ static void test_session_diagnostics() {
     else
       runtime.invalidate(reason);
     runtime.update(input, settings);
-    const uint32_t duration_s = reason == oq_warmup::Status::TIME_LIMIT ? 28800U : 95U;
+    const uint32_t duration_s = reason == oq_warmup::Status::TIME_LIMIT ? 28895U : 95U;
     assert(!runtime.active() && runtime.session_status() == reason);
     assert(runtime.session_elapsed_s(input.now_ms) == duration_s);
     input.now_ms += 3600000U;
@@ -67,7 +67,42 @@ static void test_coherent_http_snapshot() {
   }
   publisher.join();
   snapshot.publish(5, UINT32_MAX);
-  assert((snapshot.read() & 0x00ffffffU) == 28800U);
+  assert((snapshot.read() & 0x00ffffffU) == 86400U);
+}
+
+static void test_duration_changes_apply_to_elapsed_session_time() {
+  oq_warmup_runtime::Runtime runtime;
+  oq_warmup::Input input{1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
+  oq_warmup::Settings settings;
+  settings.max_hours = 24;
+  runtime.update(input, settings);
+  input.requested_c = 20.0f;
+  runtime.update(input, settings);
+  assert(runtime.active());
+
+  input.now_ms += 90UL * 60000UL;
+  settings.max_hours = 1;
+  runtime.update(input, settings);
+  assert(!runtime.active() && runtime.session_status() == oq_warmup::Status::TIME_LIMIT);
+  assert(runtime.session_elapsed_s(input.now_ms) == 5400U);
+
+  // Increasing the cap before the old limit is reached extends the same session.
+  runtime = {};
+  input = {1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
+  settings.max_hours = 8;
+  runtime.update(input, settings);
+  input.requested_c = 20.0f;
+  runtime.update(input, settings);
+  input.now_ms += 7UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  settings.max_hours = 24;
+  input.now_ms += 2UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  input.now_ms = input.now_ms - 9UL * 3600000UL + 24UL * 3600000UL;
+  runtime.update(input, settings);
+  assert(!runtime.active() && runtime.session_status() == oq_warmup::Status::TIME_LIMIT);
 }
 
 static void test_consumer_before_lifecycle_tick() {
@@ -134,11 +169,38 @@ static void test_readiness_boundaries_and_invalidation() {
   assert(!runtime.active() && !runtime.control_target(20, 1.5f, true, input.room_c).limited);
 }
 
+static void test_zero_trigger_floor_survives_pending_owner_reset() {
+  oq_warmup_runtime::Runtime runtime;
+  oq_warmup::Settings settings;
+  settings.trigger_c = 0.0f;
+  settings.step_c = 0.1f;
+  oq_warmup::Input input{1000, true, true, true, 1, 1, 21.8f, 21.8f, 0.2f, false};
+  runtime.update(input, settings);
+  input.requested_c = 22.0f;
+  input.normal_heat_demand = true;
+  runtime.update(input, settings);
+  assert(runtime.active());
+
+  // Power House can consume the start before the lifecycle owner processes a
+  // settings/source invalidation. It must still use the same one-step floor.
+  runtime.invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+  auto target = runtime.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, true);
+  assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
+  assert(runtime.status() == oq_warmup::Status::SETTINGS_CHANGED);
+  input.now_ms += 1000U;
+  runtime.update(input, settings);
+  assert(runtime.active());
+  target = runtime.control_target(22.0f, 0.0f, true, 21.8f, 0.1f, true);
+  assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
+}
+
 int main() {
   test_session_diagnostics();
   test_coherent_http_snapshot();
+  test_duration_changes_apply_to_elapsed_session_time();
   test_consumer_before_lifecycle_tick();
   test_readiness_boundaries_and_invalidation();
+  test_zero_trigger_floor_survives_pending_owner_reset();
   oq_warmup_runtime::Runtime runtime;
   oq_warmup::Input input{1000, true, true, true, 1, 1, 17.0f, 17.0f, 0.2f};
   oq_warmup::Settings settings;
