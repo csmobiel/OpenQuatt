@@ -1,4 +1,93 @@
+
 # OpenQuatt [![Discord](https://img.shields.io/badge/chat-Discord-44cc11)](https://discord.com/channels/1176602554885492786/1464174190788874427) [![Release](https://img.shields.io/github/v/release/OpenQuatt/OpenQuatt?label=release&color=007ec6)](https://github.com/OpenQuatt/OpenQuatt/releases/latest)
+
+## Persoonlijke fork – Geleidelijk verwarmen
+
+> [!IMPORTANT]
+> Dit is een onafhankelijke, experimentele fork van het officiële [OpenQuatt-project](https://github.com/OpenQuatt/OpenQuatt).
+>
+> Deze fork is gericht op het optimaliseren van geleidelijk verwarmen, met als doel een rustige vermogensopbouw, langere verwarmingscycli en een zo efficiënt mogelijke werking van de warmtepomp.
+
+### Afwijkingen van de officiële firmware
+
+| Functionaliteit | Officiële firmware bij introductie van deze fork | Persoonlijke fork |
+|---|---|---|
+| Startdrempel geleidelijk verwarmen | 0,5–5,0 °C | 0,0 °C of 0,5–5,0 °C |
+| Start zonder thermostaatverhoging | Nee | Ja, bij instelling 0,0 °C |
+| Maximale opwarmduur | Vast 8 uur | Instelbaar van 1–24 uur |
+| Power House | Originele regeling | Uitgebreide koppeling met geleidelijk verwarmen |
+
+#### Startdrempel 0,0 °C
+
+Bij een startdrempel van 0,0 °C wordt geleidelijk verwarmen automatisch geactiveerd zodra aan de normale voorwaarden voor warmtevraag wordt voldaan. Een nieuwe thermostaatverhoging is daarvoor niet meer noodzakelijk.
+
+Hierdoor kan geleidelijk verwarmen ook beginnen wanneer de woning afkoelt terwijl het thermostaatsetpoint ongewijzigd blijft.
+
+De normale startvoorwaarden en compressorbeveiligingen blijven van toepassing.
+
+Bij instellingen van 0,5 tot 5,0 °C blijft de oorspronkelijke werking behouden. Waarden tussen 0,1 en 0,4 °C zijn niet beschikbaar.
+
+#### Instelbare maximale opwarmduur
+
+De maximale duur van een geleidelijke opwarmsessie is instelbaar van 1 tot 24 uur. De standaardwaarde blijft 8 uur.
+
+Hierdoor kan geleidelijk verwarmen gedurende vrijwel een volledig etmaal actief blijven, mits de overige voorwaarden voor de opwarmsessie van toepassing blijven.
+
+#### Koppeling met Power House
+
+De bestaande koppeling tussen geleidelijk verwarmen en Power House is uitgebreid om te voorkomen dat Power House bij het starten van een nieuwe opwarmsessie tijdelijk met het volledige thermostaatsetpoint rekent.
+
+Het doel is om vanaf het begin met het begrensde regeldoel van geleidelijk verwarmen te werken.
+
+De bestaande boostberekening, waterbegrenzing, flowregeling, ontdooiregeling en compressorbeveiligingen zijn niet bewust gewijzigd.
+
+### Firmware-updates
+
+Deze fork behoudt het officiële OpenQuatt-updatekanaal.
+
+- De reguliere updateknop in de OpenQuatt-webapp verwijst naar de officiële OpenQuatt-firmware.
+- Persoonlijke firmware wordt uitsluitend handmatig geïnstalleerd via OTA-upload.
+- Bij installatie van officiële firmware vervallen de specifieke uitbreidingen van deze fork.
+- Maak altijd een volledige backup voordat je van firmware wisselt.
+
+Bij terugkeer naar officiële firmware wordt aanbevolen om vooraf de startdrempel terug te zetten naar minimaal 0,5 °C en de maximale opwarmduur naar 8 uur, om problemen met de compatibiliteit van opgeslagen instellingen te voorkomen.
+
+### Onderhoud van deze fork
+
+GitHub Actions controleert dagelijks of er een nieuwe officiële stabiele OpenQuatt-release beschikbaar is.
+
+Nieuwe officiële releases worden waar mogelijk automatisch samengevoegd met de persoonlijke wijzigingen in een afzonderlijke kandidaatbranch. Vervolgens worden de bestaande tests en firmwarecompilaties uitgevoerd.
+
+Kandidaatversies worden pas na handmatige beoordeling overgenomen. Er vindt geen automatische installatie op de warmtepomp plaats.
+
+Het uitgangspunt is om zo dicht mogelijk bij de officiële OpenQuatt-broncode te blijven en het aantal persoonlijke wijzigingen beperkt te houden.
+
+### Teststatus en ondersteuning
+
+> [!WARNING]
+> Deze fork is experimenteel en wordt ontwikkeld en getest op een eigen Quatt Duo-installatie met een Heatpump Controller Q-edition.
+>
+> Hoewel de geautomatiseerde softwaretests en firmwarecompilaties zijn geslaagd en de eerste praktijktests positief zijn, is de aangepaste regeling nog niet onder alle bedrijfsomstandigheden gevalideerd.
+>
+> Gebruik van deze firmware is voor eigen risico.
+
+Deze fork wordt niet onderhouden of ondersteund door de oorspronkelijke OpenQuatt-ontwikkelaars.
+
+Problemen die specifiek betrekking hebben op de wijzigingen in deze fork kunnen worden gemeld via de [issues van deze repository](https://github.com/csmobiel/OpenQuatt/issues), indien deze beschikbaar zijn. Belast de officiële OpenQuatt-ontwikkelaars niet met problemen die uitsluitend door deze fork worden veroorzaakt.
+
+### Credits en licentie
+
+Alle credits voor het oorspronkelijke OpenQuatt-project gaan naar de oorspronkelijke ontwikkelaars en de OpenQuatt-community.
+
+De oorspronkelijke licentie blijft ongewijzigd van toepassing.
+
+- [Officiële OpenQuatt-repository](https://github.com/OpenQuatt/OpenQuatt)
+- [Officiële OpenQuatt-releases](https://github.com/OpenQuatt/OpenQuatt/releases)
+- [Persoonlijke fork](https://github.com/csmobiel/OpenQuatt)
+
+---
+
+## Oorspronkelijke OpenQuatt-documentatie
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/openquatt-logo-horizontal-dark.svg" />
