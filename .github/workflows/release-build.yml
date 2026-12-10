@@ -10,8 +10,15 @@ permissions:
   contents: write
   actions: write
 
+env:
+  GH_REPO: ${{ github.repository }}
+
 jobs:
+  test-candidate:
+    uses: ./.github/workflows/ci-build.yml
+
   validate-release-state:
+    needs: test-candidate
     runs-on: ubuntu-latest
     steps:
       - name: Validate release ref and publication state
@@ -34,6 +41,7 @@ jobs:
     needs: validate-release-state
     uses: ./.github/workflows/esphome-build.yml
     with:
+      project_version: ${{ github.ref_name }}
       artifact_suffix: release
       include_debug_symbols: true
       # Release artifacts must come from a compiler-cache-free matrix.
@@ -153,4 +161,4 @@ jobs:
         if: ${{ steps.release_state.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
