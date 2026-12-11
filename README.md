@@ -16,6 +16,8 @@
 | Start zonder thermostaatverhoging | Nee | Ja, bij instelling 0,0 °C |
 | Maximale opwarmduur | Vast 8 uur | Instelbaar van 1–24 uur |
 | Power House | Originele regeling | Uitgebreide koppeling met geleidelijk verwarmen |
+| Geleidelijk herstarten vanuit langer doorverwarmen | Geen specifieke geleidelijke herstart | Ja, bij instelling 0,0 °C |
+| Geleidelijk verwarmen boven het thermostaatsetpoint | Geen specifieke regeling voor deze herstart | Herstart op het laagst beschikbare geschikte vermogen, zonder temperatuurboost |
 
 #### Startdrempel 0,0 °C
 
@@ -41,13 +43,89 @@ Het doel is om vanaf het begin met het begrensde regeldoel van geleidelijk verwa
 
 De bestaande boostberekening, waterbegrenzing, flowregeling, ontdooiregeling en compressorbeveiligingen zijn niet bewust gewijzigd.
 
+#### Geleidelijk herstarten vanuit langer doorverwarmen
+
+Bij een activeringsdrempel van 0,0 °C en ingeschakeld geleidelijk verwarmen is de bestaande opwarmregeling uitgebreid naar automatische herstarts vanuit de Power House-functie langer doorverwarmen (comfort extension).
+
+Hierdoor kan geleidelijk verwarmen ook actief worden wanneer de warmtepomp na een comfortstop opnieuw mag starten, terwijl de kamertemperatuur nog boven het daadwerkelijke thermostaatsetpoint ligt.
+
+Het beoogde gedrag is als volgt:
+
+- De bestaande comfortstop en herstarttemperatuur blijven bepalend.
+- Geleidelijk verwarmen creëert geen zelfstandige warmtevraag of nieuwe starttoestemming.
+- Zodra een bestaande warmtevraag een herstart toestaat, wordt gestreefd naar het laagst beschikbare geschikte thermische vermogen.
+- De vermogensbegrenzing wordt vanaf de eerste vrijgegeven regelcyclus toegepast.
+- Bij een uitgestelde compressorstart blijft de geleidelijke startvermogensbegrenzing van toepassing.
+- De regeling maakt onderscheid tussen een afgegeven compressorcommando en een daadwerkelijk draaiende compressor.
+- Zolang de kamertemperatuur gelijk is aan of hoger is dan het daadwerkelijke thermostaatsetpoint, wordt geen interne temperatuurboost toegepast.
+- Wanneer de kamertemperatuur onder het thermostaatsetpoint komt en de compressor daadwerkelijk draait, neemt de bestaande geleidelijke vermogensopbouw en boostregeling over.
+- De bestaande maximale opwarmduur blijft van toepassing.
+- Bij een nieuwe comfortstop of relevante verlaging van het thermostaatsetpoint vervalt de betreffende herstartstatus.
+
+Bij het bepalen van het minimumvermogen wordt rekening gehouden met de bestaande compressorkandidaten, hun beschikbaarheid en de geldende elektrische vermogenslimieten.
+
+Er wordt geen vaste compressorfrequentie, geen vast thermisch vermogen en geen vaste keuze voor een bepaalde compressor opgelegd.
+
+Wanneer geen geschikt minimumvermogen kan worden vastgesteld of wanneer bestaande beschermingsfuncties voorrang vereisen, behoudt de oorspronkelijke regelketen de controle.
+
+De oorspronkelijke vermogensvraag blijft afzonderlijk beschikbaar voor de bestaande low-load-hysterese, zodat de geleidelijke vermogensbegrenzing een reeds toegestane herstart niet onbedoeld blokkeert.
+
+#### Voorbeeld van geleidelijk herstarten
+
+Onderstaand voorbeeld gaat uit van:
+
+- Thermostaatsetpoint: 18,5 °C.
+- Langer doorverwarmen: ingeschakeld.
+- Comfortstopmarge: 0,4 °C.
+- Herstartafkoeling: 0,2 °C.
+- Geleidelijk verwarmen: ingeschakeld.
+- Activeringsdrempel: 0,0 °C.
+
+| Kamertemperatuur | Beoogd gedrag |
+|---|---|
+| 18,9 °C | Bestaande comfortstop |
+| Circa 18,7 °C | Geleidelijke herstart zodra de bestaande startvoorwaarden zijn vervuld |
+| 18,5–18,7 °C | Verwarmen op het laagst beschikbare geschikte vermogen, zonder temperatuurboost |
+| Onder 18,5 °C | Bestaande geleidelijke vermogensopbouw en temperatuurboost, nadat de compressorstart is bevestigd |
+
+Dit voorbeeld introduceert geen vaste temperatuurgrenzen in de firmware. De daadwerkelijke grenzen worden bepaald door de ingestelde thermostaattemperatuur en de bestaande Power House-instellingen.
+
+#### Behoud van oorspronkelijke functionaliteiten
+
+Het uitgangspunt van deze fork is om de bestaande OpenQuatt-regeling uit te breiden zonder een afzonderlijke verwarmingsstrategie te introduceren.
+
+De volgende oorspronkelijke functionaliteiten worden behouden:
+
+- Power House en HouseLine.
+- Het lerende woningmodel.
+- De bestaande compressoroptimizer.
+- De oorspronkelijke start- en stopvoorwaarden.
+- Comfortbanden en comfortstop.
+- Temperatuurstappen, boostinterval en maximale boost.
+- De bestaande low-load-hysterese en drempelwaarden.
+- Minimale draai- en stilstandtijden.
+- Compressorbeveiligingen.
+- Elektrische vermogensbegrenzingen.
+- Flowregeling en Delta T-regeling.
+- Watertemperatuurbegrenzing.
+- Ontdooien (defrost).
+- Oil return.
+- Koeling.
+- Bestaande externe integraties en bediening.
+
+De persoonlijke wijzigingen zijn beperkt tot de onderdelen die noodzakelijk zijn voor de uitgebreide functie geleidelijk verwarmen.
+
+De bestaande fysieke beveiligingen blijven leidend. Het behoud van het oorspronkelijke gedrag is gecontroleerd met broncodevergelijkingen, regressietests en vergelijkende softwaretests. Volledige gelijkwaardigheid onder alle fysieke bedrijfsomstandigheden is nog niet aangetoond.
+
 ### Firmware-updates
 
-Deze fork behoudt het officiële OpenQuatt-updatekanaal.
+Deze fork behoudt de officiële OpenQuatt-updatekanalen.
 
-- De reguliere updateknop in de OpenQuatt-webapp verwijst naar de officiële OpenQuatt-firmware.
+- Het reguliere `main`-updatekanaal in de OpenQuatt-webapp verwijst naar de officiële stabiele OpenQuatt-firmware.
+- Het reguliere `dev`-updatekanaal verwijst naar de officiële OpenQuatt-ontwikkelfirmware.
 - Persoonlijke firmware wordt uitsluitend handmatig geïnstalleerd via OTA-upload.
-- Bij installatie van officiële firmware vervallen de specifieke uitbreidingen van deze fork.
+- Gebruik hiervoor het juiste `firmware.ota.bin`-bestand voor de betreffende hardwareopstelling (Single of Duo).
+- Bij installatie van officiële firmware vervallen de specifieke uitbreidingen van deze fork, voor zover deze niet inmiddels onderdeel zijn geworden van de officiële firmware.
 - Maak altijd een volledige backup voordat je van firmware wisselt.
 
 Bij terugkeer naar officiële firmware wordt aanbevolen om vooraf de startdrempel terug te zetten naar minimaal 0,5 °C en de maximale opwarmduur naar 8 uur, om problemen met de compatibiliteit van opgeslagen instellingen te voorkomen.
@@ -60,16 +138,70 @@ Nieuwe officiële releases worden waar mogelijk automatisch samengevoegd met de 
 
 Kandidaatversies worden pas na handmatige beoordeling overgenomen. Er vindt geen automatische installatie op de warmtepomp plaats.
 
+Bij iedere nieuwe officiële release moet worden gecontroleerd of de volgende persoonlijke uitbreidingen correct behouden zijn gebleven:
+
+1. De activeringsdrempel van 0,0 °C voor geleidelijk verwarmen.
+2. De instelbare maximale opwarmduur van 1 tot 24 uur.
+3. De uitgebreide koppeling tussen geleidelijk verwarmen en Power House.
+4. Geleidelijk herstarten vanuit langer doorverwarmen, inclusief herstarts boven het thermostaatsetpoint.
+5. De vermogensbegrenzing tijdens de eerste regelcyclus en een eventueel uitgestelde compressorstart.
+6. Het bepalen van het laagst beschikbare geschikte vermogen met behoud van de bestaande compressoroptimizer.
+7. Het onderdrukken van temperatuurboost boven of op het daadwerkelijke thermostaatsetpoint.
+8. De correcte overgang naar de bestaande geleidelijke vermogensopbouw onder het thermostaatsetpoint.
+9. Het behoud van de officiële OTA-updatekanalen.
+
+Wanneer een officiële release een of meer van deze uitbreidingen inmiddels zelf ondersteunt, moet worden beoordeeld of de betreffende persoonlijke wijziging nog noodzakelijk is.
+
+Persoonlijke wijzigingen worden niet zonder meer opnieuw toegepast wanneer de oorspronkelijke OpenQuatt-regeling inhoudelijk is veranderd.
+
 Het uitgangspunt is om zo dicht mogelijk bij de officiële OpenQuatt-broncode te blijven en het aantal persoonlijke wijzigingen beperkt te houden.
+
+Onnodige refactoring, cosmetische broncodewijzigingen en uitbreidingen buiten het doel van deze fork worden vermeden.
 
 ### Teststatus en ondersteuning
 
 > [!WARNING]
 > Deze fork is experimenteel en wordt ontwikkeld en getest op een eigen Quatt Duo-installatie met een Heatpump Controller Q-edition.
 >
-> Hoewel de geautomatiseerde softwaretests en firmwarecompilaties zijn geslaagd en de eerste praktijktests positief zijn, is de aangepaste regeling nog niet onder alle bedrijfsomstandigheden gevalideerd.
+> Hoewel de geautomatiseerde softwaretests, firmwarecompilaties en kritische broncodecontroles zijn geslaagd, is de aangepaste regeling nog niet onder alle bedrijfsomstandigheden gevalideerd.
 >
 > Gebruik van deze firmware is voor eigen risico.
+
+#### Teststatus per 11 december 2026
+
+De uitbreiding voor geleidelijk herstarten vanuit langer doorverwarmen is ontwikkeld, getest en opgenomen in de persoonlijke main-branch via [pull request #2](https://github.com/csmobiel/OpenQuatt/pull/2).
+
+De volgende controles zijn uitgevoerd:
+
+- Formatteringscontrole van 581 C/C++-bestanden.
+- Alle 165 native regressietests geslaagd.
+- Alle gerichte Python-contracttests geslaagd.
+- GitHub CI-controles geslaagd.
+- Sanitizer-tests geslaagd.
+- Volledige firmwarecompilatie voor Single en Duo geslaagd.
+- Meerdere kritische broncodecontroles uitgevoerd.
+- Aanvullende regressietests voor de tijdens de reviews aangetroffen functionele fouten.
+- Vergelijkende softwaretests voor het behoud van oorspronkelijke functionaliteiten.
+- Controle van de officiële OTA-updateadressen.
+- Controle van de interne checksum en SHA-256-integriteit van de OTA-binary.
+- Verificatie dat de Git-tree van de gecompileerde firmware overeenkomt met de definitieve broncode.
+
+Referenties:
+
+| Onderdeel | Identificatie |
+|---|---|
+| OpenQuatt-basisversie | v0.64.0 |
+| Definitieve ontwikkelcommit | `ad2e1015` |
+| GitHub-buildcommit | `102c949b` |
+| Mergecommit persoonlijke main | `08e970d` |
+| Pull request | [#2](https://github.com/csmobiel/OpenQuatt/pull/2) |
+| GitHub CI | Run #10 |
+
+De gecompileerde Duo-firmware is op 11 december 2026 geïnstalleerd op de eigen Quatt Duo V2-installatie.
+
+De webinterface is na installatie bereikbaar, de bestaande instellingen zijn volgens de eerste controle behouden en het reguliere OTA-kanaal staat op `main`.
+
+De praktijkvalidatie van de nieuwe geleidelijke herstartregeling loopt nog. Er heeft geen beoordeling door een werkelijk onafhankelijke tweede reviewer plaatsgevonden.
 
 Deze fork wordt niet onderhouden of ondersteund door de oorspronkelijke OpenQuatt-ontwikkelaars.
 
