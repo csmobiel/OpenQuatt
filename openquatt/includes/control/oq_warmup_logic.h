@@ -44,6 +44,7 @@ struct Input {
   float requested_c = NAN;
   float comfort_below_c = NAN;
   bool normal_heat_demand = false;
+  bool extension_heat_demand = false;  // Existing run-extension release, never a start permission.
 };
 
 struct State {
@@ -58,6 +59,8 @@ struct State {
   uint32_t step_started_ms = 0;
   Status status = Status::IDLE;
   bool timeout_lockout = false;
+  bool extension_session = false;
+  bool above_goal = false;
 };
 
 static_assert(sizeof(State) <= 48U, "Warmup session must remain small and allocation-free");
@@ -117,15 +120,17 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
       in.comfort_below_c < 0.0f || !valid_settings(settings))
     return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c);
 
+  const bool extension = settings.trigger_c == 0.0f && in.normal_heat_demand && in.extension_heat_demand;
   if (state.timeout_lockout && (std::fabs(in.requested_c - state.last_requested_c) > 0.01f ||
-                                in.room_c > in.requested_c - in.comfort_below_c + 0.0001f))
+                                (!extension && in.room_c > in.requested_c - in.comfort_below_c + 0.0001f)))
     state.timeout_lockout = false;
 
   const bool source_changed =
       state.initialized && (state.room_source != in.room_source || state.setpoint_source != in.setpoint_source);
   if (!state.initialized || source_changed) {
     const Status status = source_changed ? Status::SOURCE_CHANGED : state.status;
-    const bool may_start_zero = settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout;
+    const bool may_start_zero = settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout &&
+                                (in.room_c < in.requested_c || extension);
     state = cancel(status, state.timeout_lockout, state.last_requested_c);
     state.initialized = true;
     state.room_source = in.room_source;
@@ -137,6 +142,8 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
       state.started_ms = in.now_ms;
       state.step_started_ms = in.now_ms;
       state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
+      state.extension_session = extension;
+      state.above_goal = in.room_c >= in.requested_c;
     }
     return state;
   }
@@ -144,10 +151,11 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   const float change_c = in.requested_c - state.last_requested_c;
   state.last_requested_c = in.requested_c;
   const bool comfortable = in.room_c >= in.requested_c;
+  if (state.active && extension) state.extension_session = true;
   if (state.active && change_c < -0.0001f) {
     state.active = false;
     state.status = Status::SETPOINT_LOWERED;
-  } else if (state.active && comfortable) {
+  } else if (state.active && comfortable && !extension) {
     state.active = false;
     state.status = Status::COMFORT_REACHED;
   } else if (state.active && static_cast<uint32_t>(in.now_ms - state.started_ms) >=
@@ -155,13 +163,19 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     state.active = false;
     state.status = Status::TIME_LIMIT;
     state.timeout_lockout = true;
-  } else if (!state.active && settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout) {
+  } else if (state.active && state.extension_session && !extension) {
+    state.active = false;
+    state.status = Status::IDLE;
+  } else if (!state.active && settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout &&
+             (!comfortable || extension)) {
     state.active = true;
     state.status = Status::WARMING;
     state.offset_c = 0.0f;
     state.started_ms = in.now_ms;
     state.step_started_ms = in.now_ms;
     state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
+    state.extension_session = extension;
+    state.above_goal = comfortable;
   } else if (!state.active && settings.trigger_c >= 0.5f && change_c > 0.0001f &&
              in.requested_c - in.room_c > settings.trigger_c + 0.0001f) {
     state.active = true;
@@ -173,7 +187,14 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   } else if (state.active) {
     // Decimal measurements can round just below room_c + step_c (e.g. 18.3).
     // Apply tolerance only to intermediate progress, not the thermostat goal.
-    if (in.room_c >= state.target_c - 0.0001f) {
+    if (state.extension_session && (comfortable || state.above_goal)) {
+      // Above the real goal there is no temperature deficit to boost. Start a
+      // fresh step (not a fresh session) when the room falls below it again.
+      state.offset_c = 0.0f;
+      state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
+      state.step_started_ms = in.now_ms;
+      state.above_goal = comfortable;
+    } else if (in.room_c >= state.target_c - 0.0001f) {
       state.offset_c = 0.0f;
       state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
       state.step_started_ms = in.now_ms;
@@ -186,6 +207,8 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   if (!state.active) {
     state.offset_c = 0.0f;
     state.target_c = NAN;
+    state.extension_session = false;
+    state.above_goal = false;
   }
   return state;
 }

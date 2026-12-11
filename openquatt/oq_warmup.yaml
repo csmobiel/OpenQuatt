@@ -256,21 +256,24 @@ interval:
               (${oq_ot_room_temperature_fresh_expr}), (${oq_ot_room_setpoint_fresh_expr}), (uint32_t) ${ha_room_temperature_stale_s}UL);
           const int cm = id(oq_control_mode_code);
           // CH permission is deliberately downstream; observe raises while CH is off.
-          const bool automatic = id(oq_warmup_settings_ready) && cm >= 0 && cm <= 3 &&
+          const bool automatic_context = id(oq_warmup_settings_ready) && ((cm >= 0 && cm <= 3) || cm == 98) &&
               id(oq_cm_override).current_option() == "Auto" && id(oq_enabled).state &&
               !id(oq_manual_hp_active) && !id(oq_manual_flow_active) &&
               id(external_heat_demand_source).current_option() == "Disabled" && id(oq_heat_mode_code) == 0;
+          const auto demand = id(oq_warmup_enabled).state && automatic_context
+              ? oq_power_house_runtime::runtime().warmup_demand(
+                    static_cast<uint32_t>(millis()), (${oq_ot_room_temperature_fresh_expr}),
+                    (${oq_ot_room_setpoint_fresh_expr}))
+              : oq_power_house_tick_core::NormalGateResult{};
+          const bool automatic = automatic_context && (cm != 98 || demand.extension_eligible);
           const auto &room = inputs.room;
           const auto &setpoint = inputs.setpoint;
           const bool fresh = room.valid && setpoint.valid && room.fresh && setpoint.fresh && !room.held && !setpoint.held;
-          const bool normal_heat_demand = id(oq_warmup_enabled).state && automatic &&
-              oq_power_house_runtime::runtime().normal_heat_demand_eligible(
-                  static_cast<uint32_t>(millis()), (${oq_ot_room_temperature_fresh_expr}),
-                  (${oq_ot_room_setpoint_fresh_expr}));
+          const bool normal_heat_demand = id(oq_warmup_enabled).state && automatic && demand.eligible;
           const bool changed = oq_warmup_runtime::runtime().update(
               {static_cast<uint32_t>(millis()), id(oq_warmup_enabled).state, automatic, fresh,
                room.configuration_generation, setpoint.configuration_generation, room.value,
-               setpoint.value, id(ph_comfort_band_below_c).state, normal_heat_demand},
+               setpoint.value, id(ph_comfort_band_below_c).state, normal_heat_demand, demand.extension_eligible},
               {id(oq_warmup_trigger_c).state, id(oq_warmup_step_c).state,
                oq_warmup::duration_ms(id(oq_warmup_step_minutes).state, 60000.0f, 5.0f, 120.0f),
                oq_warmup::duration_hours(id(oq_warmup_max_hours).state)});

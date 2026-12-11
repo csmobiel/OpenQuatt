@@ -107,7 +107,15 @@ class Runtime {
                                                                 bool ot_room_setpoint_fresh) const {
     const int control_mode = id(oq_control_mode_code);
     const int heat_mode = id(oq_heat_mode_code);
-    const bool automatic_mode = control_mode >= 0 && control_mode <= 3 && heat_mode == 0;
+    const bool extension_heat_demand =
+        id(oq_warmup_trigger_c).state == 0.0f && id(ph_run_extension_enabled).state &&
+        this->warmup_extension_restart_ && id(oq_strategy_heat_request_active) &&
+        !oq_power_house_run_extension::setpoint_dropped(id(room_setpoint_selected).state,
+                                                        this->run_extension_state_.last_setpoint_c);
+    // Automatic frost circulation may be followed by an already authorized
+    // restart. Do not admit forced CM98 or alter the supervisory start gate.
+    const bool automatic_mode =
+        ((control_mode >= 0 && control_mode <= 3) || (control_mode == 98 && extension_heat_demand)) && heat_mode == 0;
     const bool no_manual_control = !id(oq_manual_hp_active) && !id(oq_manual_flow_active);
     const bool no_external_demand = id(external_heat_demand_source).current_option() == "Disabled";
     const oq_power_house_tick_core::NormalGateInput gate{
@@ -122,6 +130,7 @@ class Runtime {
         no_manual_control,
         no_external_demand,
         id(oq_warmup_settings_ready),
+        extension_heat_demand,
     };
     const bool compressor_active = id(hp1_last_applied_level) > 0 ||
 #if OQ_TOPOLOGY_DUO
@@ -141,9 +150,10 @@ class Runtime {
              std::max(0.0f, id(ph_comfort_band_below_c).state), 10000UL, setpoint_c}};
   }
 
-  bool normal_heat_demand_eligible(uint32_t now_ms, bool ot_room_temperature_fresh, bool ot_room_setpoint_fresh) const {
+  oq_power_house_tick_core::NormalGateResult warmup_demand(uint32_t now_ms, bool ot_room_temperature_fresh,
+                                                          bool ot_room_setpoint_fresh) const {
     const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh);
-    return oq_power_house_tick_core::evaluate_normal_gate(input.gate, input.intent, this->intent_state_).eligible;
+    return oq_power_house_tick_core::evaluate_normal_gate(input.gate, input.intent, this->intent_state_);
   }
 
   void tick(const TickConfig& config) {
@@ -539,6 +549,8 @@ class Runtime {
                (double)base_requested_w, (double)run_ext_decision.floor_w);
       this->last_run_ext_phase_ = run_ext_decision.next.phase;
     }
+    this->warmup_extension_restart_ = oq_power_house_tick_core::observe_extension_restart(
+        this->warmup_extension_restart_, this->run_extension_state_.phase, run_ext_input, run_ext_decision);
     this->run_extension_state_ = run_ext_decision.next;
     this->run_ext_base_w_ = base_requested_w;
     this->run_ext_floor_w_ = run_ext_decision.floor_active ? run_ext_decision.floor_w : 0.0f;
@@ -811,6 +823,7 @@ class Runtime {
     this->fast_floor_w_ = 0.0f;
     this->warmup_request_w_ = NAN;
     this->run_extension_state_ = {};
+    this->warmup_extension_restart_ = false;
     this->run_ext_blocked_ = false;
     this->run_ext_base_w_ = 0.0f;
     this->run_ext_effective_w_ = 0.0f;
@@ -1107,6 +1120,7 @@ class Runtime {
   float warmup_request_w_ = NAN;  // HP slew only; never house history or restart state.
   std::string last_optimizer_reason_;
   oq_power_house_run_extension::State run_extension_state_;
+  bool warmup_extension_restart_ = false;
   oq_power_house_run_extension::Phase last_run_ext_phase_{oq_power_house_run_extension::Phase::INACTIVE};
   // One-shot boot deadline: strategy resets must not re-arm the grace period.
   oq_power_house::StartupPhase startup_phase_{oq_power_house::StartupPhase::WAITING_INPUTS};

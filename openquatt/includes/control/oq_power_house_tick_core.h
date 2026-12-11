@@ -5,6 +5,7 @@
 
 #include "oq_heat_intent_logic.h"
 #include "oq_power_house_warmup_policy.h"
+#include "oq_power_house_run_extension_logic.h"
 #include "oq_warmup_runtime.h"
 
 namespace oq_power_house_tick_core {
@@ -60,11 +61,13 @@ struct NormalGateInput {
   bool no_manual_control = false;
   bool no_external_demand = false;
   bool warmup_settings_ready = false;
+  bool extension_heat_demand = false;
 };
 
 struct NormalGateResult {
   oq_heat_intent::Decision decision;
   bool eligible = false;
+  bool extension_eligible = false;
 };
 
 struct NormalStartInput {
@@ -79,7 +82,26 @@ inline NormalGateResult evaluate_normal_gate(const NormalGateInput& gate, const 
       !gate.no_manual_control || !gate.no_external_demand || !gate.warmup_settings_ready)
     return {};
   const auto decision = evaluate_normal(intent, state);
-  return {decision, oq_power_house_warmup_policy::normal_heat_demand_eligible(decision, intent.compressor_active)};
+  const bool extension = gate.extension_heat_demand && intent.strategy_active && intent.heating_enable_valid &&
+                         intent.heating_enabled && intent.room_fresh && intent.setpoint_fresh &&
+                         intent.setpoint_source != 0 && std::isfinite(intent.room_c) &&
+                         std::isfinite(intent.setpoint_c) && intent.setpoint_c > 0.0f &&
+                         std::isfinite(intent.comfort_below_c) && intent.comfort_below_c >= 0.0f;
+  const bool normal = oq_power_house_warmup_policy::normal_heat_demand_eligible(decision, intent.compressor_active);
+  return {decision, extension || normal, extension};
+}
+
+// Observe the actual existing comfort-latch release, including a release
+// without an armed extension floor (WAIT_WARM_RESTART -> INACTIVE). Never
+// modify the run-extension decision or use this observer as start permission.
+inline bool observe_extension_restart(bool previous, oq_power_house_run_extension::Phase before,
+                                       const oq_power_house_run_extension::Input& input,
+                                       const oq_power_house_run_extension::Decision& decision) {
+  using oq_power_house_run_extension::Phase;
+  if (!input.enabled || !input.inputs_valid || !input.heating_allowed || decision.force_comfort_stop ||
+      decision.next.phase == Phase::COMFORT_STOP || decision.next.phase == Phase::WAIT_WARM_RESTART)
+    return false;
+  return previous || before == Phase::WAIT_WARM_RESTART || before == Phase::WARM_RESTART;
 }
 
 struct StartPreparation {
@@ -91,7 +113,8 @@ inline StartPreparation prepare_start(const NormalStartInput& input, const oq_he
                                       oq_warmup_runtime::Runtime& warmup, float requested_c, float trigger_c,
                                       bool enabled, float room_c, float step_c) {
   const auto normal = evaluate_normal_gate(input.gate, input.intent, state);
-  const auto target = warmup.control_target(requested_c, trigger_c, enabled, room_c, step_c, normal.eligible);
+  const auto target = warmup.control_target(requested_c, trigger_c, enabled, room_c, step_c, normal.eligible,
+                                            normal.extension_eligible);
   return {normal, target};
 }
 
