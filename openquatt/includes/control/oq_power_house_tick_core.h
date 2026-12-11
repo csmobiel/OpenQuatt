@@ -97,17 +97,18 @@ inline NormalGateResult evaluate_normal_gate(const NormalGateInput& gate, const 
 inline bool observe_extension_restart(bool previous, oq_power_house_run_extension::Phase before,
                                       const oq_power_house_run_extension::Input& input,
                                       const oq_power_house_run_extension::Decision& decision,
-                                      bool setpoint_dropped = false) {
+                                      bool setpoint_dropped = false, bool previous_running = false) {
   using oq_power_house_run_extension::Phase;
   if (!input.enabled || !input.inputs_valid || !input.heating_allowed || decision.force_comfort_stop ||
       decision.next.phase == Phase::COMFORT_STOP || decision.next.phase == Phase::WAIT_WARM_RESTART)
     return false;
-  // A release without heat is not a new heating cycle. Do not retain it
-  // across a setback, loss of demand or a renewed comfort stop while idle.
+  // Remember a release even if demand is initially zero. The consumer still
+  // requires a positive, already released request; this flag grants no heat.
+  // A completed physical run, setback or renewed comfort stop ends the release.
   const float request_w = oq_power_house_run_extension::apply_to_request(decision, input.base_requested_w);
   if (setpoint_dropped || !std::isfinite(input.room_c) || !std::isfinite(decision.comfort_stop_c) ||
       input.room_c >= decision.comfort_stop_c ||
-      (!input.cycle_active && (!std::isfinite(request_w) || request_w <= 0.0f)))
+      (previous_running && !input.cycle_active && (!std::isfinite(request_w) || request_w <= 0.0f)))
     return false;
   return previous || before == Phase::WAIT_WARM_RESTART || before == Phase::WARM_RESTART;
 }

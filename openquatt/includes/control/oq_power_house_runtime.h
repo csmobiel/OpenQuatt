@@ -480,7 +480,12 @@ class Runtime {
     // on every modulation update. Do not confuse an applied level with a run.
     const bool restart_feedback = (retained_hp1 > 0 && !feedback[0].missing && feedback[0].actual_hz > 0) ||
                                   (retained_hp2 > 0 && !feedback[1].missing && feedback[1].actual_hz > 0);
-    const bool restart_running = applied_total > 0 && (this->warmup_extension_running_ || restart_feedback);
+    // A confirmed physical stop invalidates the run latch even if the last
+    // command is retained. Missing feedback alone does not prove a stop.
+    const bool restart_continuity = this->warmup_extension_running_ &&
+                                    ((retained_hp1 > 0 && !id(oq_incident_manager).get_outputs(1).stop_confirmed) ||
+                                     (retained_hp2 > 0 && !id(oq_incident_manager).get_outputs(2).stop_confirmed));
+    const bool restart_running = applied_total > 0 && (restart_continuity || restart_feedback);
     const bool extension_minimum_allowed = !demand.external && dispatch_input.performance_valid && water_guard_clear &&
                                            !protection_hold && !hp1_defrost_active && !hp2_defrost_active &&
                                            !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
@@ -588,7 +593,16 @@ class Runtime {
         oq_power_house_run_extension::setpoint_dropped(setpoint_c, this->run_extension_state_.last_setpoint_c);
     this->warmup_extension_restart_ = oq_power_house_tick_core::observe_extension_restart(
         this->warmup_extension_restart_, this->run_extension_state_.phase, run_ext_input, run_ext_decision,
-        extension_setpoint_dropped);
+        extension_setpoint_dropped, this->warmup_extension_running_);
+    if (this->warmup_extension_restart_) {
+      // Validate the automatic context even while waiting for demand. This is
+      // only a context check; the real request gate remains at consumption.
+      const auto context =
+          this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh, true);
+      this->warmup_extension_restart_ =
+          oq_power_house_tick_core::evaluate_normal_gate(context.gate, context.intent, this->intent_state_)
+              .extension_eligible;
+    }
     this->warmup_extension_running_ = this->warmup_extension_restart_ && restart_running;
     this->run_extension_state_ = run_ext_decision.next;
     this->run_ext_base_w_ = base_requested_w;

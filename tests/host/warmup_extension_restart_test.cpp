@@ -186,9 +186,14 @@ static void test_permission_and_limits() {
   ext::State state{ext::Phase::WAIT_WARM_RESTART, 18.5f, false, false};
   auto decision = ext::evaluate(ext_in, tuning, state);
   assert(!decision.force_comfort_stop && ext::apply_to_request(decision, 0.0f) == 0.0f);
-  assert(!core::observe_extension_restart(false, state.phase, ext_in, decision));
-  assert(!core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision));
+  assert(core::observe_extension_restart(false, state.phase, ext_in, decision));
+  assert(core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision));
+  assert(!core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision, false, true));
+  assert(!core::evaluate_normal_gate(open_gate(false), demand, {}).eligible);
   ext_in.base_requested_w = 2700.0f;
+  auto later = ext::evaluate(ext_in, tuning, decision.next);
+  assert(core::observe_extension_restart(true, decision.next.phase, ext_in, later));
+  assert(core::evaluate_normal_gate(open_gate(true), demand, {}).extension_eligible);
   ext_in.room_c = 19.0f;
   decision = ext::evaluate(ext_in, tuning, decision.next);
   assert(!core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision));
