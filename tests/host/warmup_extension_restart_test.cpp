@@ -20,7 +20,16 @@ static core::IntentInput intent(uint32_t now, float room, float goal, bool compr
 }
 
 static warm::Input warm_input(const core::IntentInput& in, const core::NormalGateResult& gate) {
-  return {in.now_ms, true, true, true, 1, 1, in.room_c, in.setpoint_c, in.comfort_below_c, gate.eligible,
+  return {in.now_ms,
+          true,
+          true,
+          true,
+          1,
+          1,
+          in.room_c,
+          in.setpoint_c,
+          in.comfort_below_c,
+          gate.eligible,
           gate.extension_eligible};
 }
 
@@ -125,9 +134,9 @@ static void test_permission_and_limits() {
     closed.*member = false;
     assert(!core::evaluate_normal_gate(closed, demand, {}).eligible);
   }
-  for (auto member : {&core::IntentInput::strategy_active, &core::IntentInput::heating_enable_valid,
-                      &core::IntentInput::heating_enabled, &core::IntentInput::room_fresh,
-                      &core::IntentInput::setpoint_fresh}) {
+  for (auto member :
+       {&core::IntentInput::strategy_active, &core::IntentInput::heating_enable_valid,
+        &core::IntentInput::heating_enabled, &core::IntentInput::room_fresh, &core::IntentInput::setpoint_fresh}) {
     auto invalid = demand;
     invalid.*member = false;
     assert(!core::evaluate_normal_gate(gate, invalid, {}).extension_eligible);

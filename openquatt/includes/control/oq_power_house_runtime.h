@@ -151,7 +151,7 @@ class Runtime {
   }
 
   oq_power_house_tick_core::NormalGateResult warmup_demand(uint32_t now_ms, bool ot_room_temperature_fresh,
-                                                          bool ot_room_setpoint_fresh) const {
+                                                           bool ot_room_setpoint_fresh) const {
     const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh);
     return oq_power_house_tick_core::evaluate_normal_gate(input.gate, input.intent, this->intent_state_);
   }

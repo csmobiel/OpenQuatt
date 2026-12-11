@@ -95,8 +95,8 @@ inline NormalGateResult evaluate_normal_gate(const NormalGateInput& gate, const 
 // without an armed extension floor (WAIT_WARM_RESTART -> INACTIVE). Never
 // modify the run-extension decision or use this observer as start permission.
 inline bool observe_extension_restart(bool previous, oq_power_house_run_extension::Phase before,
-                                       const oq_power_house_run_extension::Input& input,
-                                       const oq_power_house_run_extension::Decision& decision) {
+                                      const oq_power_house_run_extension::Input& input,
+                                      const oq_power_house_run_extension::Decision& decision) {
   using oq_power_house_run_extension::Phase;
   if (!input.enabled || !input.inputs_valid || !input.heating_allowed || decision.force_comfort_stop ||
       decision.next.phase == Phase::COMFORT_STOP || decision.next.phase == Phase::WAIT_WARM_RESTART)
