@@ -251,7 +251,9 @@ class Runtime {
 #endif
     const bool both_units_idle = !any_hp_active_guard;
 
-    const float p_req_w = power_house_active ? id(oq_strategy_requested_power_w) : NAN;
+    const float p_req_w = power_house_active
+                              ? oq_power_house_runtime::runtime().low_load_request_w(id(oq_strategy_requested_power_w))
+                              : NAN;
     const float outside_c = id(outside_temp_selected).state, supply_c = id(oq_system_supply_temp).state;
     const uint32_t minimum_off_ms = oq_supervisory_state::seconds_to_ms(tick.hp_min_off_s);
     const auto hp1_incidents = id(oq_incident_manager).get_outputs(1);

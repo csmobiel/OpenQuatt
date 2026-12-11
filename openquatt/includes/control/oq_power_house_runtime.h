@@ -104,12 +104,13 @@ class Runtime {
   }
 
   oq_power_house_tick_core::NormalStartInput normal_start_input(uint32_t now_ms, bool ot_room_temperature_fresh,
-                                                                bool ot_room_setpoint_fresh) const {
+                                                                bool ot_room_setpoint_fresh,
+                                                                bool heat_request_active) const {
     const int control_mode = id(oq_control_mode_code);
     const int heat_mode = id(oq_heat_mode_code);
     const bool extension_heat_demand =
         id(oq_warmup_trigger_c).state == 0.0f && id(ph_run_extension_enabled).state &&
-        this->warmup_extension_restart_ && id(oq_strategy_heat_request_active) &&
+        this->warmup_extension_restart_ && heat_request_active &&
         !oq_power_house_run_extension::setpoint_dropped(id(room_setpoint_selected).state,
                                                         this->run_extension_state_.last_setpoint_c);
     // Automatic frost circulation may be followed by an already authorized
@@ -152,8 +153,25 @@ class Runtime {
 
   oq_power_house_tick_core::NormalGateResult warmup_demand(uint32_t now_ms, bool ot_room_temperature_fresh,
                                                            bool ot_room_setpoint_fresh) const {
-    const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh);
+    const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh,
+                                                id(oq_strategy_heat_request_active));
     return oq_power_house_tick_core::evaluate_normal_gate(input.gate, input.intent, this->intent_state_);
+  }
+
+  // Use the current, already released request, not the previously published
+  // request bit. The owner tick may not have started the warmup session yet.
+  // NAN means the existing request is left alone. Never lift a request here.
+  float warmup_extension_minimum_request(uint32_t now_ms, bool ot_room_temperature_fresh, bool ot_room_setpoint_fresh,
+                                         float request_w, float minimum_w) const {
+    if (!this->warmup_extension_restart_ || id(oq_warmup_trigger_c).state != 0.0f || !id(oq_warmup_enabled).state ||
+        !std::isfinite(request_w) || request_w <= 0.0f || !oq_power_house_run_extension::pmin_valid(minimum_w))
+      return NAN;
+    const auto input = this->normal_start_input(now_ms, ot_room_temperature_fresh, ot_room_setpoint_fresh, true);
+    if (!(input.intent.room_c >= input.intent.setpoint_c)) return NAN;
+    const auto start = oq_power_house_tick_core::prepare_start(
+        input, this->intent_state_, oq_warmup_runtime::runtime(), input.intent.setpoint_c,
+        id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, input.intent.room_c, id(oq_warmup_step_c).state);
+    return start.normal.extension_eligible && start.target.limited ? std::min(request_w, minimum_w) : NAN;
   }
 
   void tick(const TickConfig& config) {
@@ -166,14 +184,15 @@ class Runtime {
     }
 
     const auto start_preparation = oq_power_house_tick_core::prepare_start(
-        this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh),
+        this->normal_start_input(now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh,
+                                 id(oq_strategy_heat_request_active)),
         this->intent_state_, oq_warmup_runtime::runtime(), id(room_setpoint_selected).state,
         id(oq_warmup_trigger_c).state, id(oq_warmup_enabled).state, id(room_temp_selected).state,
         id(oq_warmup_step_c).state);
     const bool normal_heat_demand = start_preparation.normal.eligible;
     const auto& warmup = start_preparation.target;
     const float effective_target_c = warmup.effective_c;
-    const bool warming = warmup.limited;
+    bool warming = warmup.limited;
     if (id(oq_strategy_output_source_code) != 3) this->dispatch_state_ = {};
     const bool hp1_valve_defrost = id(hp1_4_way_valve).state;
     const bool hp1_oil_return = id(hp1_prot_oil_return).state;
@@ -549,6 +568,8 @@ class Runtime {
                (double)base_requested_w, (double)run_ext_decision.floor_w);
       this->last_run_ext_phase_ = run_ext_decision.next.phase;
     }
+    const bool extension_setpoint_dropped =
+        oq_power_house_run_extension::setpoint_dropped(setpoint_c, this->run_extension_state_.last_setpoint_c);
     this->warmup_extension_restart_ = oq_power_house_tick_core::observe_extension_restart(
         this->warmup_extension_restart_, this->run_extension_state_.phase, run_ext_input, run_ext_decision);
     this->run_extension_state_ = run_ext_decision.next;
@@ -568,8 +589,32 @@ class Runtime {
       this->run_ext_blocked_ = true;
     const float effective_requested_w =
         oq_power_house_run_extension::apply_to_request(run_ext_decision, base_requested_w);
+    // Above the real goal, an authorized extension warmup has no boost. Limit
+    // its HP request to the existing live Pmin, including the first release
+    // tick. Leave the extension decision, house history and safety caps alone.
+    const bool extension_minimum_allowed =
+        !extension_setpoint_dropped && !demand.external && dispatch_input.performance_valid && water_guard_clear &&
+        !protection_hold && !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost &&
+        !hp1_oil_return && !hp2_oil_return && !any_resume_pending;
+    const float gentle_requested_w = extension_minimum_allowed
+                                         ? this->warmup_extension_minimum_request(
+                                               now_ms, config.ot_room_temperature_fresh, config.ot_room_setpoint_fresh,
+                                               effective_requested_w, run_ext_input.minimum_viable_w)
+                                         : NAN;
+    const bool extension_minimum_active = std::isfinite(gentle_requested_w);
+    requested_w = extension_minimum_active ? gentle_requested_w : effective_requested_w;
     this->run_ext_effective_w_ = effective_requested_w;
-    requested_w = effective_requested_w;
+    if (extension_minimum_active) {
+      warming = true;
+      warmup_power.base_w = demand.contributions.selected_feedforward_w + demand.contributions.room_feedback_w;
+      warmup_power.minimum_w = run_ext_input.minimum_viable_w;
+      warmup_power.extra_w = 0.0f;
+      warmup_power.path = diagnostics::WarmupPath::NO_BOOST;
+#if defined(OQ_POWER_HOUSE_LEARNING_TARGET) && OQ_POWER_HOUSE_LEARNING_TARGET == 1
+      if (this->demand_frame_.reason == oq_power_house::ShadowDemandReason::READY)
+        this->demand_frame_.reason = oq_power_house::ShadowDemandReason::WARMUP_ACTIVE;
+#endif
+    }
     id(oq_phouse_req_w) = requested_w;
     id(oq_phouse_last_w) = base_last_w;
     id(oq_ph_run_ext_base_w) = base_requested_w;
@@ -583,6 +628,16 @@ class Runtime {
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
     requested_w = oq_supervisory_power::limit_request_w(requested_w, request_limit_w);
     const bool request_active = std::isfinite(requested_w) && requested_w > 0.0f;
+    // Hand the actual HP request to the existing warmup slew path when the
+    // room falls below the goal. Do not feed this into the house-demand state.
+    if (extension_minimum_active) this->warmup_request_w_ = request_active ? requested_w : NAN;
+    // The artificial HP cap must not become a new low-load start veto. Keep
+    // the same pre-warmup request for that existing gate, after the same
+    // supervisory ceiling. Never publish a positive override without demand.
+    this->warmup_low_load_request_w_ =
+        extension_minimum_active && request_active
+            ? oq_supervisory_power::limit_request_w(effective_requested_w, request_limit_w)
+            : NAN;
     dispatch_input.requested_w = requested_w;
     // Recovery and run-extension floors formerly rounded upward. Preserve
     // their strict lower defrost boundary without rounding the watt request.
@@ -822,6 +877,7 @@ class Runtime {
     this->was_warming_ = false;
     this->fast_floor_w_ = 0.0f;
     this->warmup_request_w_ = NAN;
+    this->warmup_low_load_request_w_ = NAN;
     this->run_extension_state_ = {};
     this->warmup_extension_restart_ = false;
     this->run_ext_blocked_ = false;
@@ -874,6 +930,11 @@ class Runtime {
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
+  float low_load_request_w(float hp_request_w) const {
+    return std::isfinite(hp_request_w) && hp_request_w > 0.0f && std::isfinite(this->warmup_low_load_request_w_)
+               ? this->warmup_low_load_request_w_
+               : hp_request_w;
+  }
   float run_extension_comfort_stop_c() const { return this->run_ext_comfort_stop_c_; }
   float run_extension_warm_restart_c() const { return this->run_ext_warm_restart_c_; }
 
@@ -1070,6 +1131,7 @@ class Runtime {
   void publish_startup_wait_(uint32_t now_ms, float requested_w) {
     // No stale strategy request or boiler-assist output may survive acquisition.
     // The independent actuator/incident safety gates keep owning compressor stops.
+    this->warmup_low_load_request_w_ = NAN;
     id(oq_ph_request_hp1_level) = id(oq_ph_request_hp2_level) = id(oq_ph_request_owner_hp) = 0;
     id(oq_ph_request_reason_code) = 0;
     id(oq_ph_fast_intent_code) = 0;
@@ -1117,7 +1179,8 @@ class Runtime {
       oq_power_house::ShadowDemandReason::SETTINGS_CHANGED};
 #endif
   float fast_floor_w_{0.0f};
-  float warmup_request_w_ = NAN;  // HP slew only; never house history or restart state.
+  float warmup_request_w_ = NAN;           // HP slew only; never house history or restart state.
+  float warmup_low_load_request_w_ = NAN;  // Original capped demand for the low-load gate only.
   std::string last_optimizer_reason_;
   oq_power_house_run_extension::State run_extension_state_;
   bool warmup_extension_restart_ = false;
