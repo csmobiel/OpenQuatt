@@ -357,6 +357,26 @@ inline Candidate minimum_active_candidate(const DispatchInput& in, const Dispatc
   return minimum;
 }
 
+// Only for a gentle restart from standstill. Use the same candidate and peak
+// limit checks as dispatch; an excluded or electrically infeasible unit must
+// not set the requested minimum for its healthy peer.
+inline float minimum_restart_request(const DispatchInput& in, const DispatchTuning& tuning) {
+  float minimum_w = NAN;
+  if (!in.performance_valid) return minimum_w;
+  for (int unit = 0; unit < (in.duo ? 2 : 1); ++unit) {
+    for (int level = 1; level <= kMaxLevel; ++level) {
+      const auto candidate = make_candidate(in, tuning, unit == 0 ? level : 0, unit == 1 ? level : 0, 0.0f);
+      // Do not turn the optimizer's soft-limit penalty into a new start veto.
+      // If no single candidate fits the soft budget, leave ordinary dispatch
+      // in charge rather than imposing an infeasible gentle target.
+      if (candidate.valid && candidate.over_soft_w <= 0.0f && candidate.thermal_w > 0.0f &&
+          (!std::isfinite(minimum_w) || candidate.thermal_w < minimum_w))
+        minimum_w = candidate.thermal_w;
+    }
+  }
+  return minimum_w;
+}
+
 struct RunExtensionMinimum {
   float thermal_w = NAN;
   int comfort_level = 0;

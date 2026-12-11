@@ -96,10 +96,18 @@ inline NormalGateResult evaluate_normal_gate(const NormalGateInput& gate, const 
 // modify the run-extension decision or use this observer as start permission.
 inline bool observe_extension_restart(bool previous, oq_power_house_run_extension::Phase before,
                                       const oq_power_house_run_extension::Input& input,
-                                      const oq_power_house_run_extension::Decision& decision) {
+                                      const oq_power_house_run_extension::Decision& decision,
+                                      bool setpoint_dropped = false) {
   using oq_power_house_run_extension::Phase;
   if (!input.enabled || !input.inputs_valid || !input.heating_allowed || decision.force_comfort_stop ||
       decision.next.phase == Phase::COMFORT_STOP || decision.next.phase == Phase::WAIT_WARM_RESTART)
+    return false;
+  // A release without heat is not a new heating cycle. Do not retain it
+  // across a setback, loss of demand or a renewed comfort stop while idle.
+  const float request_w = oq_power_house_run_extension::apply_to_request(decision, input.base_requested_w);
+  if (setpoint_dropped || !std::isfinite(input.room_c) || !std::isfinite(decision.comfort_stop_c) ||
+      input.room_c >= decision.comfort_stop_c ||
+      (!input.cycle_active && (!std::isfinite(request_w) || request_w <= 0.0f)))
     return false;
   return previous || before == Phase::WAIT_WARM_RESTART || before == Phase::WARM_RESTART;
 }

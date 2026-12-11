@@ -186,8 +186,17 @@ static void test_permission_and_limits() {
   ext::State state{ext::Phase::WAIT_WARM_RESTART, 18.5f, false, false};
   auto decision = ext::evaluate(ext_in, tuning, state);
   assert(!decision.force_comfort_stop && ext::apply_to_request(decision, 0.0f) == 0.0f);
+  assert(!core::observe_extension_restart(false, state.phase, ext_in, decision));
+  assert(!core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision));
+  ext_in.base_requested_w = 2700.0f;
+  ext_in.room_c = 19.0f;
+  decision = ext::evaluate(ext_in, tuning, decision.next);
+  assert(!core::observe_extension_restart(true, ext::Phase::INACTIVE, ext_in, decision));
+  ext_in.room_c = 18.6875f;
+  decision = ext::evaluate(ext_in, tuning, state);
   assert(core::observe_extension_restart(false, state.phase, ext_in, decision));
-  // The runtime's request-active check makes the observed release ineligible until demand exists.
+  assert(!core::observe_extension_restart(true, state.phase, ext_in, decision, true));
+  // Neither a setback nor an empty cycle grants new start permission.
   assert(!core::evaluate_normal_gate(open_gate(false), demand, {}).eligible);
   ext_in.enabled = false;
   decision = ext::evaluate(ext_in, tuning, state);

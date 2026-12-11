@@ -35,10 +35,21 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         # Check that the HP-only request is not used as the house history.
         self.assertLess(runtime.index('this->demand_state_ = demand.next;'), runtime.index(cap))
         self.assertNotIn('demand_state_', cap + seed)
-        slew = runtime[runtime.index('    if (warming && !demand.external && dispatch_input.performance_valid &&'):
+        feedback_scope = runtime[runtime.index('    const bool restart_feedback ='):
+                                 runtime.index('    const bool extension_minimum_allowed =')]
+        allowed_scope = runtime[runtime.index('    const bool extension_minimum_allowed ='):
+                                runtime.index('    const bool extension_pending =')]
+        slew = runtime[runtime.index('    const bool restart_feedback ='):
                        runtime.index('    if (warming) demand.next.comfort_memory_c = 0.0f;')]
         supervisory = (ROOT / 'openquatt/includes/control/oq_supervisory_state_runtime.h').read_text()
-        self.assertIn('runtime().low_load_request_w(id(oq_strategy_requested_power_w))', supervisory)
+        self.assertIn('runtime().low_load_request_w(p_req_w)', supervisory)
+        self.assertIn('low_load_req_w,\n            live_minimum_power_w,', supervisory)
+        self.assertIn('defer_power_house_low_load_stop(\n                             low_load, p_req_w,', supervisory)
+        dispatch_clear = runtime[runtime.index('    if (!dispatch.output_valid || (dispatch.hp1_level <= 0 && dispatch.hp2_level <= 0))'):
+                                 runtime.index('    id(oq_ph_request_hp1_level) = dispatch.hp1_level;')]
+        self.assertIn('this->warmup_low_load_request_w_ = NAN;', dispatch_clear)
+        self.assertIn('current_ph_request', supervisory)
+        self.assertIn('p_req_w > low_load_off_w', supervisory)
         self.assertIn('this->warmup_low_load_request_w_ = NAN;',
                       runtime[runtime.index('void reset()'):runtime.index('std::string run_extension_status()')])
         self.assertIn('this->warmup_low_load_request_w_ = NAN;',
@@ -59,6 +70,7 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
 #include "openquatt/includes/control/oq_input_source_logic.h"
 #include "openquatt/includes/control/oq_power_house_dispatch_logic.h"
 #include "openquatt/includes/control/oq_supervisory_state_logic.h"
+#include "openquatt/includes/control/oq_compressor_feedback_logic.h"
 #include "components/openquatt_debug_recorder/warmup_diagnostics.h"
 #if OQ_POWER_HOUSE_LEARNING_TARGET
 #include "openquatt/includes/control/oq_ph_shadow_demand_types.h"
@@ -109,22 +121,35 @@ namespace oq_power_house_runtime {
     oq_heat_intent::State intent_state_;
     oq_power_house_run_extension::State run_extension_state_{
       oq_power_house_run_extension::Phase::WAIT_WARM_RESTART, 18.5f, false, false};
-    bool warmup_extension_restart_ = false;
+    bool warmup_extension_restart_ = false, warmup_extension_running_ = false;
     float warmup_request_w_ = NAN, run_ext_effective_w_ = NAN, warmup_low_load_request_w_ = NAN;
 #if OQ_POWER_HOUSE_LEARNING_TARGET
     oq_power_house::DemandEvaluationFrame demand_frame_;
 #endif
 ''' + '\n'.join(methods) + r'''
     void observe(const oq_power_house_run_extension::Input& run_ext_input,
-                 const oq_power_house_run_extension::Decision& run_ext_decision) {
+                 const oq_power_house_run_extension::Decision& run_ext_decision, bool physical_feedback = false) {
+      const bool extension_setpoint_dropped = ext_setpoint_dropped(run_ext_input.setpoint_c);
+      const int retained_hp1 = hp1_last_applied_level, retained_hp2 = hp2_last_applied_level;
+      const int applied_total = retained_hp1 + retained_hp2;
+      std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
+      feedback[0].actual_hz = physical_feedback ? 30 : 0;
+''' + feedback_scope + r'''
 ''' + observer.group() + r'''
+    }
+    bool ext_setpoint_dropped(float goal) const {
+      return oq_power_house_run_extension::setpoint_dropped(goal, run_extension_state_.last_setpoint_c);
     }
     float request(const oq_power_house_run_extension::Input& run_ext_input,
                   const oq_power_house_run_extension::Decision& run_ext_decision,
                   oq_power_house_dispatch::DispatchInput& dispatch_input, float request_limit_w = INFINITY,
                   bool water_guard_clear = true, bool protection_hold = false,
-                  bool external = false, bool extension_setpoint_dropped = false) {
+                  bool external = false, bool extension_setpoint_dropped = false,
+                  float peak_limit_w = 10000.0f) {
       const float base_requested_w = run_ext_input.base_requested_w;
+      const float room_c = room_temp_selected.state, setpoint_c = room_setpoint_selected.state;
+      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+      oq_power_house_dispatch::DispatchTuning dispatch_tuning{peak_limit_w, peak_limit_w};
       struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
       const uint32_t now_ms = clock_ms;
       const bool hp1_defrost_active = false, hp2_defrost_active = false, hp1_valve_defrost = false,
@@ -140,10 +165,11 @@ namespace oq_power_house_runtime {
       demand_frame_.reason = oq_power_house::ShadowDemandReason::READY;
 #endif
       float requested_w = NAN;
-''' + cap + '\n' + seed + r'''
+''' + allowed_scope + '\n' + cap + '\n' + seed + r'''
       if (extension_minimum_active) {
-        assert(warming && warmup_power.path == diagnostics::WarmupPath::NO_BOOST);
-        assert(warmup_power.extra_w == 0.0f && warmup_power.minimum_w == run_ext_input.minimum_viable_w);
+        assert(warming && warmup_power.path == (room_c >= setpoint_c ? diagnostics::WarmupPath::NO_BOOST
+                                                                     : diagnostics::WarmupPath::NO_RECOVERY));
+        assert(warmup_power.extra_w == 0.0f && warmup_power.minimum_w == gentle_minimum_w);
         assert(warmup_power.base_w == base_requested_w);
         assert(requested_w <= effective_requested_w);
 #if OQ_POWER_HOUSE_LEARNING_TARGET
@@ -152,28 +178,41 @@ namespace oq_power_house_runtime {
       }
       return requested_w;
     }
+    void check_dispatch(const oq_power_house_dispatch::DispatchDecision& dispatch) {
+''' + dispatch_clear + r'''
+    }
     float slew_request(const oq_power_house::DemandState& previous_demand_state,
-                       const oq_power_house_dispatch::DispatchInput& dispatch_input, float minimum_viable_w) {
+                       const oq_power_house_dispatch::DispatchInput& dispatch_input, float minimum_viable_w,
+                       bool physical_running = true) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
-      const auto start = oq_power_house_tick_core::prepare_start(
+      const auto start_preparation = oq_power_house_tick_core::prepare_start(
           input, intent_state_, oq_warmup_runtime::runtime(), input.intent.setpoint_c, 0.0f, true, input.intent.room_c, 0.1f);
-      const auto& warmup = start.target;
+      const auto& warmup = start_preparation.target;
       const float effective_target_c = warmup.effective_c;
       const bool warming = warmup.limited;
       const auto intent = oq_power_house_tick_core::evaluate_final(
-          input.intent, effective_target_c, warming, 0.0f, 1, intent_state_).decision;
-      assert(warming && intent.room_recovery_active);
+          input.intent, effective_target_c, warming, 0.0f, physical_running ? 1 : 0, intent_state_).decision;
+      assert(warming);
+      const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
+      const int retained_hp1 = hp1_last_applied_level, retained_hp2 = hp2_last_applied_level;
+      const int applied_total = retained_hp1 + retained_hp2;
+      std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
+      feedback[0].actual_hz = physical_running ? 30 : 0;
       const oq_power_house::DemandInput demand_input{clock_ms, -4.0f, -10.0f, 13.0f, 7460.0f,
           input.intent.room_c, effective_target_c, NAN, 1.0f, false};
       const oq_power_house::DemandTuning demand_tuning{0.0f, 3000.0f, 0.2f, 0.2f, 20.0f, 10.0f, 0.2f};
       auto demand = oq_power_house::decide_demand(demand_input, demand_tuning, previous_demand_state);
+      const bool water_guard_clear = true, protection_hold = false, hp1_defrost_active = false,
+                 hp2_defrost_active = false, hp1_valve_defrost = false, hp2_valve_defrost = false,
+                 hp1_oil_return = false, hp2_oil_return = false, any_resume_pending = false;
       assert(demand.valid && demand.requested_w > 5000.0f);
       float requested_w = demand.requested_w;
       namespace diagnostics = esphome::openquatt_debug_recorder;
       diagnostics::WarmupPowerSnapshot warmup_power;
 ''' + '\n'.join('  ' + line for line in slew.splitlines()) + r'''
-      assert(warmup_power.path == diagnostics::WarmupPath::FALLING ||
-             warmup_power.path == diagnostics::WarmupPath::APPLIED);
+      if (physical_running)
+        assert(warmup_power.path == diagnostics::WarmupPath::FALLING ||
+               warmup_power.path == diagnostics::WarmupPath::APPLIED);
       return requested_w;
     }
   };
@@ -232,6 +271,10 @@ int main() {
   assert(selected.expected_w == 1800.0f);
   assert((selected.hp1_level == 1 && selected.hp2_level == 0) ||
          (selected.hp2_level == 1 && selected.hp1_level == 0));
+  ph.check_dispatch(selected);
+  assert(ph.low_load_request_w(1800.0f) == 5400.0f);
+  ph.check_dispatch({});
+  assert(ph.low_load_request_w(1800.0f) == 1800.0f);
   // Ordinary dispatch of the same high request chooses substantially more heat.
   candidates.requested_w = input.base_requested_w;
   assert(dispatch::decide_dispatch(candidates, limits, {}).expected_w > 1800.0f);
@@ -257,9 +300,31 @@ int main() {
   assert(ph.request(input, decision, candidates) == 5400.0f);
   candidates.performance_valid = true;
   input.minimum_viable_w = NAN;
-  assert(ph.request(input, decision, candidates) == 5400.0f);
+  // The actual dispatch candidate, not the coarse house minimum, owns the cap.
+  assert(ph.request(input, decision, candidates) == 1800.0f);
+  auto limited = candidates;
+  limited.hp1.levels[1].electrical_w = 2000.0f;
+  limited.hp1.levels[2].electrical_w = limited.hp1.levels[3].electrical_w = 2000.0f;
+  limited.hp2.levels[1] = {true, true, true, 4000, 400, 30};
+  limited.hp2.levels[2].allowed = limited.hp2.levels[3].allowed = false;
+  if (OQ_TOPOLOGY_DUO) {
+    assert(ph.request(input, decision, limited, INFINITY, true, false, false, false, 1000) == 4000.0f);
+    assert(dispatch::decide_dispatch(limited, {1000, 1000}, {}).expected_w == 4000.0f);
+    // Soft budget too: prefer the healthy peer if the smaller candidate
+    // incurs a large soft penalty, without changing ordinary dispatch.
+    assert(dispatch::minimum_restart_request(limited, {1000, 3000}) == 4000.0f);
+    assert(std::isnan(dispatch::minimum_restart_request(limited, {100, 3000})));
+    limited.hp2.candidate.minimum_off_ready = false;
+    assert(std::isnan(dispatch::minimum_restart_request(limited, {1000, 1000})));
+    limited.hp2.candidate.minimum_off_ready = true;
+    limited.hp2.candidate.must_stop = true;
+    assert(std::isnan(dispatch::minimum_restart_request(limited, {1000, 1000})));
+  } else {
+    assert(ph.request(input, decision, limited, INFINITY, true, false, false, false, 1000) == 5400.0f);
+    assert(ph.low_load_request_w(5400.0f) == 5400.0f);
+  }
   input.minimum_viable_w = 1800.0f;
-  assert(std::isnan(ph.warmup_extension_minimum_request(clock_ms, true, true, NAN, 1800.0f)));
+  assert(std::isnan(ph.warmup_extension_minimum_request(clock_ms, true, true, NAN, 1800.0f, false)));
   oq_warmup_enabled.state = false;
   assert(ph.request(input, decision, candidates) == 5400.0f);
   oq_warmup_enabled.state = true;
@@ -290,11 +355,27 @@ int main() {
   clock_ms += 1000;
   owner_tick();
   assert(warmup.active());
-  oq_control_mode_code = 2;
+  // Cross the real goal during preflow, with no applied compressor yet.
+  room_temp_selected.state = 18.3f;
+  const oq_power_house::DemandState pending_house{5400.0f, clock_ms - 10000U, 0.0f};
+  input.base_requested_w = ph.slew_request(pending_house, candidates, 1800.0f, false);
+  assert(input.base_requested_w > 5000.0f);
+  assert(ph.request(input, decision, candidates) == 1800.0f);
+  assert(ph.low_load_request_w(1800.0f) > 5000.0f);
+  // Applied command, but no physical frequency yet: still stay at minimum.
   hp1_last_applied_level = 1;
+  assert(ph.request(input, decision, candidates) == 1800.0f);
+  room_temp_selected.state = 18.6875f;
+  input.base_requested_w = 5400.0f;
+  oq_control_mode_code = 2;
   input.cycle_active = input.actual_heating_active = true;
   decision = ext::evaluate(input, {0.4f, 0.2f, 0.2f}, ph.run_extension_state_);
   ph.observe(input, decision);
+  assert(!ph.warmup_extension_running_); // command only
+  ph.observe(input, decision, true);
+  assert(ph.warmup_extension_running_);
+  ph.observe(input, decision, false);
+  assert(ph.warmup_extension_running_); // no new receipt during modulation
   clock_ms += 3600000;
   owner_tick();
   assert(warmup.active() && warmup.offset() == 0.0f);
