@@ -29,6 +29,7 @@ export function createHistoryState(trendWindowHours) {
     trendHistorySignature: "",
     trendHistoryNowMs: Number.NaN,
     trendHistoryLastFetchAt: 0,
+    trendHistoryRequestHours: null,
     trendHistoryFetchPromise: null,
     trendHistoryMetadata: {},
     trendHistoryMetadataError: "",
@@ -278,6 +279,18 @@ export function createSecurityState() {
     mqttInputToggleBusyKey: "",
     mqttRetainedToggleBusyKey: "",
     mqttSensorsModalRenderSignature: "",
+    cloudStatus: null,
+    cloudLoadError: "",
+    cloudBusy: false,
+    cloudError: "",
+    cloudConfirmOff: false,
+    cloudPairCode: "",
+    cloudPairExpiresAt: 0,
+    cloudPairBusy: false,
+    cloudPairError: "",
+    cloudPairPollTimer: null,
+    cloudCountdownTimer: null,
+    cloudStatusPollTimer: null,
   };
 }
 

@@ -5,13 +5,14 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
-#include "EnergyHistoryCosts.h"
+#include "FixedElectricityTariff.h"
 #ifdef USE_OPENQUATT_WEATHER
 #include "EnergyZeroRuntime.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -54,10 +55,11 @@ class OpenQuattEnergyHistory : public Component {
   void dump_config() override;
   float get_setup_priority() const override;
 
-  void set_cost_rates(double electricity, double gas, costs::Auxiliary source);
+  void set_cost_rates(double electricity, double gas, costs::Auxiliary source, costs::FixedElectricityPlan plan,
+                      double off_peak, uint8_t off_peak_start, uint8_t off_peak_end, bool already_settled);
 #ifdef USE_OPENQUATT_WEATHER
   void set_tariff_pause_sensor(binary_sensor::BinarySensor* sensor) { this->tariff_pause_sensor_ = sensor; }
-  void set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
+  bool set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee, double gas_fee);
   void write_tariff_forecast(httpd_req_t* req);
 #endif
   void set_cost_auxiliary_quality(bool valid);
@@ -76,6 +78,19 @@ class OpenQuattEnergyHistory : public Component {
   std::string get_last_write_label() const;
   float get_storage_kib() const;
   uint32_t get_write_count() const;
+  // One hour of energy for the cloud history, in Wh; unknown values are 0.
+  struct HourEnergy {
+    uint32_t date_key;
+    uint8_t hour;
+    uint32_t electrical_wh;
+    uint32_t cooling_input_wh;
+    uint32_t heat_wh;
+    uint32_t boiler_wh;
+  };
+  // Calls `visit` for the hours of `from_date_key` and later: the newest persisted hour-day records
+  // first, then the live hours, which are newer; a later visit of the same hour wins. Returns false
+  // when the hour state is busy (an import or clear). Main loop only.
+  bool visit_recent_hours(uint32_t from_date_key, const std::function<void(const HourEnergy&)>& visit);
   bool runtime_storage_ready() const {
     return this->hour_state_mutex_ != nullptr && static_cast<bool>(this->external_state_storage_);
   }
@@ -344,6 +359,7 @@ class OpenQuattEnergyHistory : public Component {
   size_t hour_flash_total_bytes_{0};
   uint16_t hour_flash_requested_retention_days_{DEFAULT_FLASH_HOURLY_RETENTION_DAYS};
   costs::Meter cost_meter_{};
+  costs::FixedElectricityTariff fixed_electricity_{};
   EnergyHistoryValues checkpoint_offset_{};
   uint32_t checkpoint_offset_date_{};
   bool restore_costs_pending_{true};
