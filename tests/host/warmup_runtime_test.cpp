@@ -219,8 +219,8 @@ static void test_saturated_night_boost_does_not_jump_on_morning_raise() {
       assert(control.limited && std::fabs(control.effective_c - night_goal) < 0.0001f);
       assert(control.boost_baseline_c == target);
       assert(std::fabs(runtime.effective_target(input.requested_c) - night_goal) < 0.0001f);
-      const oq_power_house::DemandInput demand{input.now_ms, 5, -10, 18, 6000, input.room_c,
-                                               control.effective_c, NAN, 1, false};
+      using oq_power_house::DemandInput;
+      const DemandInput demand{input.now_ms, 5, -10, 18, 6000, input.room_c, control.effective_c, NAN, 1, false};
       const oq_power_house::DemandTuning tuning{0, 3000, 0.2f, 0.0f, 20, 10, NAN};
       const auto power = oq_power_house::decide_demand(demand, tuning, {}, {control.boost_baseline_c, 2000.0f});
       assert(power.valid && power.contributions.warmup_extra_w == 0.0f);
