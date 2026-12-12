@@ -56,7 +56,7 @@ export default {
     target: "Next step",
     maxHours: "Maximum warmup duration",
     maxHoursCopy: "Changes apply immediately; time still counts from the start.",
-    limits: "Boost max. 0.5 °C; effective target never exceeds thermostat target. A restart after Extended heating may remain active at or above the final target without boost. Otherwise the session ends at comfort. Normal control resumes after at most {hours} hours. Protections still apply.",
+    limits: "Boost is at most 0.5 °C; effective target never exceeds thermostat target. A restart after Extended heating may remain active at or above the final target without boost. Otherwise the session ends at comfort. Normal control resumes after at most {hours} hours. Protections still apply.",
     idle: "Ready for a new thermostat increase",
     idleZero: "Waiting for normal heat demand",
     disabled: "Disabled",
