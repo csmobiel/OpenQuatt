@@ -41,7 +41,7 @@ export default {
     on: "Aan: geleidelijk opwarmen is toegestaan.",
     off: "Uit: de normale regeling gebruikt meteen de gewenste temperatuur op je thermostaat, bijvoorbeeld 20,5 °C.",
     trigger: "Start bij kamerverschil groter dan",
-    triggerCopy: "0,0 = bij normale warmtevraag, ook na Langer doorverwarmen. Startcontroles blijven gelden. 0,5–5,0 = na een nieuwe verhoging met voldoende kamerverschil. 0,1–0,4 kan niet.",
+    triggerCopy: "0,0 = geleidelijk verwarmen bij normale warmtevraag, ook bij een herstart na Langer doorverwarmen; de normale startcontrole blijft gelden. 0,5–5,0 = na een nieuwe verhoging met voldoende kamerverschil. 0,1–0,4 kan niet.",
     triggerInvalid: "Kies 0,0 of een waarde van 0,5 tot 5,0 in stappen van 0,1.",
     step: "Temperatuurstap",
     stepCopy: "Bij 18,0 °C en een stap van 0,1 °C is het tussendoel 18,1 °C. Na bereiken volgt direct 18,2 °C, nooit boven het einddoel. Bij een herstart na Langer doorverwarmen kan de pomp op laag vermogen starten; op of boven het einddoel is er geen boost.",
