@@ -30,7 +30,8 @@ static warm::Input warm_input(const core::IntentInput& in, const core::NormalGat
           in.setpoint_c,
           in.comfort_below_c,
           gate.eligible,
-          gate.extension_eligible};
+          gate.extension_eligible,
+          in.heating_enable_valid && in.heating_enabled};
 }
 
 static ext::Input extension_input(float room, bool running = false) {
@@ -212,7 +213,98 @@ static void test_permission_and_limits() {
   assert(!core::observe_extension_restart(true, state.phase, ext_in, decision));
 }
 
+static void test_timeout_consumer_owner_agreement() {
+  const warm::Settings short_session{0.0f, 0.1f, 300000U, 1U};
+  for (const bool extension : {false, true}) {
+    oq_warmup_runtime::Runtime runtime;
+    auto demand = intent(UINT32_MAX - 1000U, 18.3f, 20.0f, true);
+    const auto gate = open_gate(extension);
+    const auto prepare = [&]() {
+      return core::prepare_start({gate, demand}, {}, runtime, demand.setpoint_c, 0.0f, true, demand.room_c, 0.1f);
+    };
+    runtime.update(warm_input(demand, prepare().normal), short_session);
+    assert(runtime.active());
+    demand.now_ms += 3600000U;
+    runtime.update(warm_input(demand, prepare().normal), short_session);
+    assert(!runtime.active() && runtime.status() == warm::Status::TIME_LIMIT);
+    assert(!prepare().target.limited);
+    // A changed goal releases the old lockout in the consumer before the owner runs.
+    demand.setpoint_c = demand.requested_setpoint_c = 21.0f;
+    auto before = prepare();
+    assert(before.normal.eligible && before.target.limited && !runtime.active());
+    runtime.update(warm_input(demand, before.normal), short_session);
+    auto after = prepare();
+    assert(runtime.active() && after.target.limited && before.target.effective_c == after.target.effective_c);
+    assert(std::fabs(after.target.effective_c - 18.4f) < 0.0001f);
+  }
+  // The other lockout release is leaving the cold band in an ordinary run.
+  oq_warmup_runtime::Runtime runtime;
+  auto demand = intent(1000U, 18.3f, 20.0f, true);
+  auto gate = open_gate(false);
+  oq_heat_intent::State recovered{true, 2, 20.0f, false, 0, false, true};
+  const auto prepare = [&]() {
+    return core::prepare_start({gate, demand}, recovered, runtime, demand.setpoint_c, 0.0f, true, demand.room_c, 0.1f);
+  };
+  runtime.update(warm_input(demand, prepare().normal), short_session);
+  demand.now_ms += 3600000U;
+  runtime.update(warm_input(demand, prepare().normal), short_session);
+  assert(!prepare().target.limited);
+  demand.room_c = 19.9f;
+  auto before = prepare();
+  assert(before.normal.eligible && before.target.limited);
+  runtime.update(warm_input(demand, before.normal), short_session);
+  assert(runtime.active() && prepare().target.effective_c == before.target.effective_c);
+}
+
+static void test_zero_trigger_blocked_step_timer() {
+  warm::Settings settings{0.0f, 0.1f, 300000U, 8U};
+  warm::Input in{UINT32_MAX - 1000U, true, true, true, 1, 1, 18.3f, 20.0f, 0.2f, true, false};
+  auto state = warm::evaluate(in, settings, {});
+  assert(state.active);
+  const auto started = state.started_ms;
+  const auto fixed_target = state.target_c;
+  // Merely losing the start qualification does not pause an allowed run.
+  in.normal_heat_demand = false;
+  in.now_ms += settings.step_ms;
+  state = warm::evaluate(in, settings, state);
+  assert(state.offset_c == settings.step_c);
+  in.heating_permitted = false;
+  for (int i = 0; i < 6; ++i) {
+    in.now_ms += settings.step_ms;
+    state = warm::evaluate(in, settings, state);
+    assert(state.active && state.offset_c == settings.step_c && state.target_c == fixed_target);
+  }
+  in.heating_permitted = in.normal_heat_demand = true;
+  in.now_ms += settings.step_ms;
+  state = warm::evaluate(in, settings, state);
+  assert(state.offset_c == settings.step_c && state.started_ms == started);
+  in.now_ms += settings.step_ms - 1U;
+  state = warm::evaluate(in, settings, state);
+  assert(state.offset_c == settings.step_c);
+  ++in.now_ms;
+  state = warm::evaluate(in, settings, state);
+  assert(std::fabs(state.offset_c - 2 * settings.step_c) < 0.0001f);
+  // A paused session still times out on the original wall-clock deadline.
+  in.heating_permitted = false;
+  in.now_ms = started + settings.max_hours * 3600000U;
+  state = warm::evaluate(in, settings, state);
+  assert(!state.active && state.status == warm::Status::TIME_LIMIT);
+  assert(!warm::evaluate(in, settings, {}).active);  // Blocked even with stale qualified demand.
+  // Positive trigger behavior (including observation while CH is off) is unchanged.
+  settings.trigger_c = 1.5f;
+  in.requested_c = 17.0f;
+  state = warm::evaluate(in, settings, {});
+  in.requested_c = 21.0f;
+  state = warm::evaluate(in, settings, state);
+  assert(state.active);
+  in.now_ms += settings.step_ms;
+  state = warm::evaluate(in, settings, state);
+  assert(state.offset_c == settings.step_c);
+}
+
 int main() {
+  test_timeout_consumer_owner_agreement();
+  test_zero_trigger_blocked_step_timer();
   test_recorded_restart(false);
   test_recorded_restart(true);
   test_permission_and_limits();

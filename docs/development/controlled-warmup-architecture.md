@@ -2,7 +2,7 @@
 
 De eerste delen beschrijven de oorspronkelijke upstream-functie als technische
 baseline. De sectie **Persoonlijke fork: nulgrens en instelbare duur** onderaan
-beschrijft de twee verschillen van deze fork.
+beschrijft de verschillen van deze fork.
 
 De source resolver levert een coherent `RoomControlSnapshot`: geselecteerde
 waarde, validiteit, actuele producer/link, held-status en configuration generation.
@@ -256,10 +256,36 @@ sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
 de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
 dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
 het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
+De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
+de consumer wijzigt de sessiestatus niet.
 De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
 
+Bij startgrens 0,0 °C observeert de Power House-runtime ook de bestaande vrijgave
+na `WAIT_WARM_RESTART`. Die observatie geeft geen zelfstandig startrecht. Bij een
+toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
+vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
+wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
+De low-load-override geldt alleen in de toepasselijke modus en wordt bij
+uitschakelen of wijzigen van de startgrens direct gewist. Fysieke compressorfeedback, niet enkel een commando, bevestigt de run.
+Tijdens deze herstartcontext blijft de sessie op of boven het echte setpoint
+actief zonder boost; onder het setpoint begint een nieuwe stap. De bestaande
+comfortstop, setback, tijdslimiet en veiligheidsvoorwaarden blijven leidend.
+
+De owner bewaart alleen de werkelijk toegestane boost: `clamp(thermostaatdoel -
+tussendoel, 0, 0.5)` is de bovengrens. Zodra die grens is bereikt, groeit de boost
+niet verder. Geeft een hoger setpoint opnieuw ruimte na verzadiging, dan begint
+een volledige staptijd voordat verdere groei is toegestaan; het vaste tussendoel,
+de passende boost en de oorspronkelijke sessiestart blijven behouden. Een reeds
+bereikt tussendoel heeft voorrang en reset de boost zoals voorheen. Ook een consumer
+die vóór de 1s-owner het hogere setpoint leest, kan geen verborgen boost vrijgeven.
+Bij een actieve nulgrenssessie zonder CH-vrijgave wordt geen boosttijd opgebouwd;
+na vrijgave begint een volledige staptijd. Dit verandert de wall-clock sessielimiet
+niet en geldt niet voor positieve startgrenzen. Eén vluchtige statusvlag onthoudt
+de onderbreking. De comfortband, waterbegrenzing en opslaglayout veranderen niet.
+
 Het service-statuspakket behoudt statuscodes en packed wireformat; elapsed-
-weergave is begrensd op 24 uur. De web-app backup en het eenmalige
+weergave is begrensd op 24 uur. Een historische tijdslimietmelding toont de
+verstreken duur, niet de huidige limietinstelling. De web-app backup en het eenmalige
 recorder-instellingenoverzicht nemen de nieuwe duurinstelling mee. Er komt geen
 extra meetpunt per sample bij.
 
