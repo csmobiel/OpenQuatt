@@ -96,10 +96,14 @@ test("inactive limiter has neutral copy without inventing a cause", () => {
 
 test("warmup explanations distinguish thermostat changes, measured room steps and timeout with numeric examples", () => {
   const examples = {
-    nl: [/0,0 = geleidelijk verwarmen bij normale warmtevraag/, /normale startcontrole blijft gelden/, /0,1–0,4 kan niet/,
-      /boost stijgt van 0,0 naar 0,1 °C/, /tussendoel blijft 18,1 °C/, /wordt de boost nul/],
-    en: [/0\.0 = gradual heating with normal heat demand/, /normal start checks still apply/, /0\.1–0\.4 is not allowed/,
-      /Boost rises from 0\.0 to 0\.1 °C/, /intermediate target stays at 18\.1 °C/, /boost resets to zero/],
+    nl: [/0,0 = geleidelijk verwarmen bij normale warmtevraag/, /herstart na Langer doorverwarmen/,
+      /normale startcontrole blijft gelden/, /0,1–0,4 kan niet/,
+      /boost stijgt van 0,0 naar 0,1 °C/, /tussendoel blijft 18,1 °C/, /wordt de boost nul/,
+      /niet verder dan het einddoel toelaat/, /een volledige staptijd/, /actief blijven zonder boost/],
+    en: [/0\.0 = gradual heating with normal heat demand/, /restart after Extended heating/,
+      /normal start checks still apply/, /0\.1–0\.4 is not allowed/,
+      /Boost rises from 0\.0 to 0\.1 °C/, /intermediate target stays at 18\.1 °C/, /boost resets to zero/,
+      /only as far as the final target allows/, /a full step interval/, /remain active at or above the final target without boost/],
   };
   try {
     reset(enabledEntities());
@@ -121,7 +125,7 @@ test("missing diagnostics remain unknown instead of inventing idle or zero value
     for (const key of ["roomTemp", "warmupIntermediateTarget", "warmupBoost", "warmupEffectiveTarget", "roomSetpoint"]) {
       assert.match(markup, new RegExp(`<strong data-oq-warmup-reading="${key}">—<\\/strong>`));
     }
-    assert.doesNotMatch(markup, /0,0 °C/);
+    assert.doesNotMatch(markup, /data-oq-warmup-reading="[^"]+">[+−-]?0,0+ °C/);
   }
 });
 

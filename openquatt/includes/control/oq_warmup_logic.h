@@ -148,7 +148,8 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     return state;
   }
 
-  const float change_c = in.requested_c - state.last_requested_c;
+  const float previous_requested_c = state.last_requested_c;
+  const float change_c = in.requested_c - previous_requested_c;
   state.last_requested_c = in.requested_c;
   const bool comfortable = in.room_c >= in.requested_c;
   if (state.active && extension) state.extension_session = true;
@@ -198,10 +199,20 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
       state.offset_c = 0.0f;
       state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
       state.step_started_ms = in.now_ms;
-    } else if (static_cast<uint32_t>(in.now_ms - state.step_started_ms) >= settings.step_ms) {
-      state.offset_c = std::min(MAX_OFFSET_C, state.offset_c + settings.step_c);
-      // Keep the completion target fixed. Only the effective request grows.
-      state.step_started_ms = in.now_ms;
+    } else {
+      const float previous_limit_c = std::clamp(previous_requested_c - state.target_c, 0.0f, MAX_OFFSET_C);
+      const float limit_c = std::clamp(in.requested_c - state.target_c, 0.0f, MAX_OFFSET_C);
+      // Store only boost that fits below the thermostat goal, including for readers before the next owner tick.
+      state.offset_c = std::min(state.offset_c, limit_c);
+      if (limit_c > previous_limit_c && state.target_c + state.offset_c >= previous_requested_c) {
+        // New headroom after saturation starts a full step interval, not an immediate boost.
+        state.step_started_ms = in.now_ms;
+      } else if (state.offset_c < limit_c &&
+                 static_cast<uint32_t>(in.now_ms - state.step_started_ms) >= settings.step_ms) {
+        state.offset_c = std::min(limit_c, state.offset_c + settings.step_c);
+        // Keep the completion target fixed. Only the effective request grows.
+        state.step_started_ms = in.now_ms;
+      }
     }
   }
   if (!state.active) {

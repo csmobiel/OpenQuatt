@@ -194,7 +194,56 @@ static void test_zero_trigger_floor_survives_pending_owner_reset() {
   assert(target.limited && std::fabs(target.effective_c - 21.9f) < 0.0001f);
 }
 
+static void test_saturated_night_boost_does_not_jump_on_morning_raise() {
+  // Recorded night-to-day pattern: a fixed step just below the night goal.
+  oq_warmup::Settings settings{0.0f, 0.1f, 3600000U, 23U};
+  for (const bool extension : {false, true}) {
+    oq_warmup_runtime::Runtime runtime;
+    oq_warmup::Input input{1000U, true, true, true, 1, 1, 18.38672f, 18.5f, 0.2f, true, extension};
+    runtime.update(input, settings);
+    const float target = runtime.intermediate_target();
+    const float cap = input.requested_c - target;
+    input.room_c = 18.46875f;
+    for (int i = 0; i < 6; ++i) {
+      input.now_ms += settings.step_ms;
+      runtime.update(input, settings);
+      assert(runtime.active() && runtime.offset() == cap);
+    }
+    const float night_goal = input.requested_c;
+    input.requested_c = 19.8f;
+    input.now_ms += settings.step_ms * 2U;
+    // Both consumer-first and owner-first reads must see the same capped target.
+    const auto check = [&]() {
+      const auto control = runtime.control_target(input.requested_c, settings.trigger_c, true, input.room_c,
+                                                  settings.step_c, true, extension);
+      assert(control.limited && std::fabs(control.effective_c - night_goal) < 0.0001f);
+      assert(control.boost_baseline_c == target);
+      assert(std::fabs(runtime.effective_target(input.requested_c) - night_goal) < 0.0001f);
+      const oq_power_house::DemandInput demand{input.now_ms, 5, -10, 18, 6000, input.room_c,
+                                               control.effective_c, NAN, 1, false};
+      const oq_power_house::DemandTuning tuning{0, 3000, 0.2f, 0.0f, 20, 10, NAN};
+      const auto power = oq_power_house::decide_demand(demand, tuning, {}, {control.boost_baseline_c, 2000.0f});
+      assert(power.valid && power.contributions.warmup_extra_w == 0.0f);
+    };
+    check();
+    runtime.update(input, settings);
+    check();
+    input.now_ms += settings.step_ms - 1U;
+    runtime.update(input, settings);
+    check();
+    ++input.now_ms;
+    runtime.update(input, settings);
+    assert(std::fabs(runtime.offset() - (cap + settings.step_c)) < 0.0001f);
+    assert(std::fabs(runtime.effective_target() - (night_goal + settings.step_c)) < 0.0001f);
+    input.room_c = target;
+    ++input.now_ms;
+    runtime.update(input, settings);
+    assert(runtime.active() && runtime.offset() == 0.0f);
+  }
+}
+
 int main() {
+  test_saturated_night_boost_does_not_jump_on_morning_raise();
   test_session_diagnostics();
   test_coherent_http_snapshot();
   test_duration_changes_apply_to_elapsed_session_time();
