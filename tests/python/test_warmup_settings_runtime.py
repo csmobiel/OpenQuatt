@@ -35,6 +35,10 @@ class WarmupSettingsRuntimeTest(unittest.TestCase):
             self.assertIsNotNone(match, name)
             callbacks.append(textwrap.dedent(match.group(1)))
 
+        power_house = (ROOT / "openquatt/includes/control/oq_power_house_runtime.h").read_text()
+        clear = re.search(r"^  void clear_warmup_low_load_request\(\) \{[^\n]*\}", power_house, re.M)
+        self.assertIsNotNone(clear)
+
         # Compile the actual YAML callbacks against the real runtime, including
         # template-number re-publication and pre-restore setup callbacks.
         source = r'''
@@ -42,12 +46,20 @@ class WarmupSettingsRuntimeTest(unittest.TestCase):
 #include "openquatt/includes/control/oq_warmup_runtime.h"
 struct TemplateNumber { float published = -1; void publish_state(float value) { published = value; } };
 #define id(name) name
+namespace oq_power_house_runtime {
+  struct Runtime {
+    float warmup_low_load_request_w_ = 1234.0f;
+''' + clear.group() + r'''
+  };
+  Runtime& runtime() { static Runtime value; return value; }
+}
 int main() {
   bool oq_warmup_settings_ready = true;
   float oq_warmup_settings[6] = {1, 1.5f, 0.1f, 45, 0.5f, 8};
   TemplateNumber oq_warmup_trigger_c;
   TemplateNumber oq_warmup_max_hours;
   auto &runtime = oq_warmup_runtime::runtime();
+  auto &low_load = oq_power_house_runtime::runtime().warmup_low_load_request_w_;
   auto start = [&]() {
     runtime = {};
     oq_warmup::Input in{1000, true, true, true, 1, 1, 17, 17, 0.2f};
@@ -69,7 +81,9 @@ int main() {
     auto in = start();
     const float saved = oq_warmup_settings[{index}];
     const float target = runtime.intermediate_target();
+    low_load = 1234.0f;
     callback(saved);
+    assert(low_load == 1234.0f);
     assert(runtime.active() && runtime.intermediate_target() == target);
     assert(runtime.session_elapsed_s(in.now_ms) == 60);
     in.now_ms += 60000;
@@ -78,6 +92,7 @@ int main() {
     callback(saved);
     assert(runtime.active());
     callback(saved + 0.1f);
+    assert({index} == 1 ? std::isnan(low_load) : low_load == 1234.0f);
     assert(oq_warmup_settings[{index}] == saved + 0.1f);
     assert(!runtime.active() && runtime.status() == oq_warmup::Status::SETTINGS_CHANGED);
     runtime.update(in, {{}});
@@ -85,7 +100,9 @@ int main() {
     oq_warmup_settings[{index}] = saved;
     in = start();
     oq_warmup_settings_ready = false;
+    low_load = 1234.0f;
     callback(saved + 0.1f);
+    assert(low_load == 1234.0f);
     assert(oq_warmup_settings[{index}] == saved && runtime.active());
     oq_warmup_settings_ready = true;
   }}
