@@ -20,6 +20,11 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
             match = re.search(rf'^  [\w:]+ {name}\([^{{]*\{{.*?^  \}}', runtime, re.M | re.S)
             self.assertIsNotNone(match, name)
             methods.append(match.group())
+        clear = re.search(r'^  void clear_warmup_low_load_request\(\) \{[^\n]*\}', runtime, re.M)
+        self.assertIsNotNone(clear)
+        methods.append(clear.group())
+        off_callback = yaml.split('    on_turn_off:', 1)[1].split('  - id: !extend oq_enabled', 1)[0]
+        self.assertIn('oq_power_house_runtime::runtime().clear_warmup_low_load_request();', off_callback)
         observer = re.search(r'^    this->warmup_extension_restart_ = .*?^    this->run_extension_state_ = run_ext_decision.next;', runtime, re.M | re.S)
         self.assertIsNotNone(observer)
         # Compile the actual post-extension cap and HP slew handoff, not a
@@ -289,6 +294,16 @@ int main() {
   assert(!sup::update_low_load(low, {}).heating_request);
   low.requested_power_w = ph.low_load_request_w(1800.0f);
   assert(sup::update_low_load(low, {}).heating_request);
+  // Switch-off before another PH tick: the old 5400 W override must not
+  // make the same 1800 W request pass the 110% low-load threshold.
+  oq_warmup_enabled.state = false;
+  low.requested_power_w = ph.low_load_request_w(1800.0f);
+  assert(low.requested_power_w == 1800.0f && !sup::update_low_load(low, {}).heating_request);
+  ph.clear_warmup_low_load_request();  // The actual off callback clears the cached request.
+  oq_warmup_enabled.state = true;
+  assert(ph.low_load_request_w(1800.0f) == 1800.0f);
+  assert(ph.request(input, decision, candidates) == 1800.0f);
+  assert(ph.low_load_request_w(1800.0f) == 5400.0f);
   auto selected = dispatch::decide_dispatch(candidates, limits, {});
   assert(selected.expected_w == 1800.0f);
   assert((selected.hp1_level == 1 && selected.hp2_level == 0) ||
@@ -539,6 +554,41 @@ int main() {
   ph.observe(input, decision);
   assert(ph.request(input, decision, candidates) == 0.0f);
   assert(!ph.warmup_extension_restart_ && ph.low_load_request_w(0.0f) == 0.0f);
+  // Actual YAML owner: CH permission differs from qualified heat demand.
+  warmup = {};
+  ph = {};
+  oq_control_mode_code = 1;
+  hp1_last_applied_level = 1;
+  room_temp_selected.state = 18.3f;
+  room_setpoint_selected.state = 20.0f;
+  heating_enable_selected.state = true;
+  owner_tick();
+  assert(warmup.active());
+  clock_ms += 3600000U;
+  owner_tick();
+  const float boost_before_block = warmup.offset();
+  assert(std::fabs(boost_before_block - 0.1f) < 0.0001f);
+  heating_enable_selected.state = false;
+  for (int i = 0; i < 3; ++i) {
+    clock_ms += 3600000U;
+    owner_tick();
+    assert(warmup.active() && warmup.offset() == boost_before_block);
+  }
+  heating_enable_selected.state = true;
+  heating_enable_valid.state = false;
+  clock_ms += 3600000U;
+  owner_tick();
+  assert(warmup.active() && warmup.offset() == boost_before_block);
+  heating_enable_valid.state = true;
+  clock_ms += 3600000U;
+  owner_tick();
+  assert(warmup.active() && warmup.offset() == boost_before_block);
+  clock_ms += 3599999U;
+  owner_tick();
+  assert(warmup.offset() == boost_before_block);
+  ++clock_ms;
+  owner_tick();
+  assert(std::fabs(warmup.offset() - 0.2f) < 0.0001f);
 }
 '''
         with tempfile.TemporaryDirectory(prefix='openquatt-warmup-extension-') as tmp:

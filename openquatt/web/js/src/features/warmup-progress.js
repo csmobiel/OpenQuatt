@@ -30,6 +30,6 @@ export function getWarmupProgressText() {
   const duration = formatWarmupDuration(seconds);
   if (status === 2) return t("warmup.elapsed", { duration, hours: maxHours });
   if (status === 3) return t("warmup.completed", { duration });
-  if (status === 5) return t("warmup.timeLimit", { duration, hours: maxHours });
+  if (status === 5) return t("warmup.timeLimit", { duration });
   return t("warmup.cancelled", { duration });
 }

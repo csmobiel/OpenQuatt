@@ -46,7 +46,7 @@ export default {
     step: "Temperatuurstap",
     stepCopy: "Bij 18,0 °C en een stap van 0,1 °C is het tussendoel 18,1 °C. Na bereiken volgt direct 18,2 °C, nooit boven het einddoel. Bij een herstart na Langer doorverwarmen kan de pomp op laag vermogen starten; op of boven het einddoel is er geen boost.",
     stepTime: "Tijd per stap",
-    stepTimeCopy: "Tussendoel 18,1 °C niet bereikt na 45 minuten? De boost stijgt van 0,0 naar 0,1 °C. Het tussendoel blijft 18,1 °C. Boost groeit per stap tot 0,5 °C, niet verder dan het einddoel toelaat. Na begrenzing en verhoging van het einddoel wacht de regeling een volledige staptijd. Bij bereiken van het tussendoel wordt de boost nul en volgt een nieuwe stap. Extra vermogen hangt af van comfortband en vermogens- en waterlimieten.",
+    stepTimeCopy: "Tussendoel 18,1 °C niet bereikt na 45 minuten? De boost stijgt van 0,0 naar 0,1 °C. Het tussendoel blijft 18,1 °C. Boost groeit per stap tot 0,5 °C, niet verder dan het einddoel toelaat. Na begrenzing en verhoging van het einddoel wacht de regeling een volledige staptijd. Bij 0,0 °C geldt dat ook na een verwarmingsverbod. Bij bereiken van het tussendoel wordt de boost nul en volgt een nieuwe stap. Extra vermogen hangt af van comfortband en vermogens- en waterlimieten.",
     roomTemperature: "Kamertemperatuur",
     finalTarget: "Gewenste temperatuur",
     boost: "Boost",
@@ -71,7 +71,7 @@ export default {
     elapsed: "Geleidelijk opwarmen is {duration} bezig. Na maximaal {hours} uur neemt de normale regeling over.",
     completed: "Laatste opwarming afgerond na {duration} · comfort bereikt",
     cancelled: "Laatste opwarming afgebroken na {duration}",
-    timeLimit: "Laatste opwarming beëindigd na {duration} · limiet van {hours} uur bereikt, normale regeling neemt over",
+    timeLimit: "Laatste opwarming beëindigd na {duration} · tijdslimiet bereikt, normale regeling neemt over",
     unknown: "Status onbekend",
   },
   runExtension: {

@@ -45,6 +45,7 @@ struct Input {
   float comfort_below_c = NAN;
   bool normal_heat_demand = false;
   bool extension_heat_demand = false;  // Existing run-extension release, never a start permission.
+  bool heating_permitted = true;  // CH permission, not the normal heat-demand qualification.
 };
 
 struct State {
@@ -61,6 +62,7 @@ struct State {
   bool timeout_lockout = false;
   bool extension_session = false;
   bool above_goal = false;
+  bool step_blocked = false;
 };
 
 static_assert(sizeof(State) <= 48U, "Warmup session must remain small and allocation-free");
@@ -110,6 +112,12 @@ inline State cancel(Status status, bool timeout_lockout = false, float last_requ
   return state;
 }
 
+// Shared by the lifecycle owner and the read-only start preparation.
+inline bool timeout_released(const State& state, float requested_c, float room_c, float below_c, bool extension) {
+  return std::fabs(requested_c - state.last_requested_c) > 0.01f ||
+         (!extension && std::isfinite(below_c) && below_c >= 0.0f && room_c > requested_c - below_c + 0.0001f);
+}
+
 // All timing uses unsigned elapsed durations (including a millis() rollover).
 // A cancelled session never establishes a baseline from unavailable input.
 inline State evaluate(const Input& in, const Settings& settings, State state) {
@@ -120,16 +128,17 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
       in.comfort_below_c < 0.0f || !valid_settings(settings))
     return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c);
 
-  const bool extension = settings.trigger_c == 0.0f && in.normal_heat_demand && in.extension_heat_demand;
-  if (state.timeout_lockout && (std::fabs(in.requested_c - state.last_requested_c) > 0.01f ||
-                                (!extension && in.room_c > in.requested_c - in.comfort_below_c + 0.0001f)))
+  const bool zero_blocked = settings.trigger_c == 0.0f && !in.heating_permitted;
+  const bool normal_heat_demand = in.normal_heat_demand && !zero_blocked;
+  const bool extension = settings.trigger_c == 0.0f && normal_heat_demand && in.extension_heat_demand;
+  if (state.timeout_lockout && timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension))
     state.timeout_lockout = false;
 
   const bool source_changed =
       state.initialized && (state.room_source != in.room_source || state.setpoint_source != in.setpoint_source);
   if (!state.initialized || source_changed) {
     const Status status = source_changed ? Status::SOURCE_CHANGED : state.status;
-    const bool may_start_zero = settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout &&
+    const bool may_start_zero = settings.trigger_c == 0.0f && normal_heat_demand && !state.timeout_lockout &&
                                 (in.room_c < in.requested_c || extension);
     state = cancel(status, state.timeout_lockout, state.last_requested_c);
     state.initialized = true;
@@ -167,7 +176,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   } else if (state.active && state.extension_session && !extension) {
     state.active = false;
     state.status = Status::IDLE;
-  } else if (!state.active && settings.trigger_c == 0.0f && in.normal_heat_demand && !state.timeout_lockout &&
+  } else if (!state.active && settings.trigger_c == 0.0f && normal_heat_demand && !state.timeout_lockout &&
              (!comfortable || extension)) {
     state.active = true;
     state.status = Status::WARMING;
@@ -186,6 +195,10 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     state.step_started_ms = in.now_ms;
     state.target_c = std::min(in.requested_c, in.room_c + settings.step_c);
   } else if (state.active) {
+    // A real CH block must not earn boost in zero-trigger mode. Start a full
+    // interval on release; the original session timeout remains wall-clock time.
+    if (zero_blocked || state.step_blocked) state.step_started_ms = in.now_ms;
+    state.step_blocked = zero_blocked;
     // Decimal measurements can round just below room_c + step_c (e.g. 18.3).
     // Apply tolerance only to intermediate progress, not the thermostat goal.
     if (state.extension_session && (comfortable || state.above_goal)) {
@@ -220,6 +233,7 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
     state.target_c = NAN;
     state.extension_session = false;
     state.above_goal = false;
+    state.step_blocked = false;
   }
   return state;
 }

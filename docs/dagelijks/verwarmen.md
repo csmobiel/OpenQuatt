@@ -123,10 +123,11 @@ nieuwe staptijd voordat de boost verder groeit.
 
 Bij startgrens **0,5–5,0 °C** start alleen een nieuwe thermostaatverhoging de
 sessie. Bij **0,0 °C** warmt de functie geleidelijk op zodra de normale regeling
-warmtevraag heeft, ook bij een herstart na Langer doorverwarmen. De normale
+een gekwalificeerde warmtevraag heeft, ook bij een herstart na Langer doorverwarmen. De normale
 starttoestemming en beveiligingen blijven gelden. Bij zo'n herstart kan de sessie
 op of boven het einddoel actief blijven zonder boost; anders eindigt de sessie
-bij bereikt comfort. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
+bij bereikt comfort. Bij 0,0 °C groeit de boost niet tijdens een CH-blokkade.
+Na vrijgave begint een nieuwe staptijd. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
 de normale regeling over. Opwarmen kan langer duren; een
 energiebesparing is niet gegarandeerd.
 De stooklijn gebruikt deze functie niet.

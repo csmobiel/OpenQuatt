@@ -43,6 +43,9 @@ test("controller durations and end results have distinct NL/EN copy", () => {
       }
       setProgress(5, 28800, 8);
       assert.match(getWarmupProgressText(), locale === "nl" ? /8 uur/ : /8 hours/);
+      const timedOut = getWarmupProgressText();
+      setProgress(5, 28800, 24);
+      assert.equal(getWarmupProgressText(), timedOut); // Later tuning cannot rewrite history.
       setProgress(5, 86400, 24);
       assert.match(getWarmupProgressText(), locale === "nl" ? /24 uur/ : /24 hours/);
       setProgress(2, 5700, 24);

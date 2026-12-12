@@ -108,7 +108,8 @@ dan de startgrens boven de gemeten kamertemperatuur ligt. De grootte van de
 thermostaatverhoging zelf is niet de startgrens. Alleen inschakelen, herstarten
 of opnieuw verbinden start geen sessie voor een eerdere verhoging. Bij 0,0 °C
 begint de functie geleidelijk bij normale warmtevraag, ook bij een herstart na
-Langer doorverwarmen. De normale starttoestemming blijft vereist.
+Langer doorverwarmen. De normale starttoestemming blijft vereist; niet iedere
+positieve vermogensvraag is een gekwalificeerde start- of herstelvraag.
 
 | Instelling | Standaard | Betekenis |
 |---|---|---|
@@ -125,7 +126,9 @@ Bij afkoelen blijft het tussendoel staan. De boost is maximaal 0,5 °C en nooit
 groter dan het verschil tussen het tussendoel en de gewenste temperatuur.
 Bij een begrensde boost wacht OpenQuatt na een verhoging die weer ruimte geeft
 een volledige staptijd voordat de boost verder groeit. Zo kan er geen verborgen
-boost vrijkomen; een al passende boost blijft behouden. Na de ingestelde limiet
+boost vrijkomen; een al passende boost blijft behouden. Bij 0,0 °C bouwt een
+lopende sessie geen boost op als de verwarmingsvrijgave ontbreekt. Na vrijgave
+begint een volledige staptijd; de totale sessieduur blijft doortellen. Na de ingestelde limiet
 van 1–24 uur neemt de normale regeling over. Bij 0,0 °C kan een nieuwe sessie
 starten bij een nieuwe normale warmtevraag. Bij 0,5–5,0 °C is daarvoor een
 nieuwe setpointverhoging met voldoende kamerverschil nodig.
@@ -176,11 +179,15 @@ of annuleren staat er **afgebroken**; na de ingestelde limiet staat er **tijdsli
 en neemt de normale regeling over. De controller levert de duur, dus verversen
 of een andere browser begint de teller niet opnieuw. Het laatste resultaat blijft
 staan tot een nieuwe sessie of controllerherstart. Bij oude firmware of ontbrekende
-statusinformatie toont de app geen geschatte duur.
+statusinformatie toont de app geen geschatte duur. Een latere wijziging van de
+maximale duur verandert een eerdere tijdslimietmelding niet.
 
 Een verlaging van de gewenste temperatuur, uitschakelen, ongeldige bronwaarden of
 een wijziging van bronnen, stapinstellingen of regelmodus beëindigt het opwarmen.
-Een wijziging van de maximale duur beëindigt de sessie niet.
+Een wijziging van de maximale duur beëindigt de sessie niet, tenzij de nieuwe
+limiet al is bereikt. Maak vóór terugkeer naar oudere firmware een instellingenback-up.
+Firmware zonder nulgrens of instelbare duur kan het opwarmblok terugzetten,
+inclusief de inschakelstatus; controleer de instellingen na terugkeer.
 Een verdere verhoging tijdens opwarmen past het einddoel aan. Na beëindigen is een
 nieuwe normale warmtevraag nodig; bij startgrens 0,5–5,0 °C geldt daarnaast
 de gebruikelijke setpointverhoging met voldoende kamerverschil. De normale bron-
@@ -194,8 +201,8 @@ Een lager tussendoel vermindert de ruimtegebonden warmtevraag van Power House.
 Warmtetoestemming, wachttijden, waterlimieten en beveiligingen blijven leidend.
 Een tussendoel is geen stopgrens: tijdens opwarmen blijft de minimale warmtevraag
 behouden tot de kamer het echte thermostaatdoel bereikt. Bij 0,0 °C kan een
-toegestane herstart na Langer doorverwarmen op het laagst haalbare vermogen
-plaatsvinden, binnen de bestaande begrenzingen.
+toegestane herstart na Langer doorverwarmen rond het laagst haalbare vermogen
+plaatsvinden, binnen de bestaande dispatchkeuzes en begrenzingen.
 Bijvoorbeeld: kamer 20,06 °C, stap 0,1 °C en einddoel 22 °C geven eerst een tussendoel
 van 20,16 °C. De regeling laat de minimale warmtevraag niet al bij 20,11 °C los.
 Bij bereiken van het tussendoel schuift dat verder zonder daarvoor een stop en

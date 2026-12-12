@@ -45,7 +45,7 @@ export default {
     step: "Temperature step",
     stepCopy: "At 18.0 °C with a 0.1 °C step, the intermediate target is 18.1 °C. Once reached, 18.2 °C follows immediately, capped at the final target. A restart after Extended heating can use low output; at or above the final target there is no boost.",
     stepTime: "Time per step",
-    stepTimeCopy: "Target 18.1 °C not reached after 45 minutes? Boost rises from 0.0 to 0.1 °C; the intermediate target stays at 18.1 °C. Boost grows by each step up to 0.5 °C, only as far as the final target allows. After saturation and a target increase, wait a full step interval. When the step is reached, boost resets to zero and a new step follows. Extra power depends on comfort band, power and water limits.",
+    stepTimeCopy: "Target 18.1 °C not reached after 45 minutes? Boost rises from 0.0 to 0.1 °C; the intermediate target stays at 18.1 °C. Boost grows by each step up to 0.5 °C, only as far as the final target allows. After saturation and a target increase, wait a full step interval. At 0.0 °C this also applies after heating permission returns. When the step is reached, boost resets to zero and a new step follows. Extra power depends on comfort band, power and water limits.",
     roomTemperature: "Room temperature",
     finalTarget: "Desired temperature",
     boost: "Boost",
@@ -70,7 +70,7 @@ export default {
     elapsed: "Gradual warmup has been running for {duration}. Normal control takes over after at most {hours} hours.",
     completed: "Last warmup completed after {duration} · comfort reached",
     cancelled: "Last warmup cancelled after {duration}",
-    timeLimit: "Last warmup ended after {duration} · {hours}-hour limit reached, normal control resumes",
+    timeLimit: "Last warmup ended after {duration} · time limit reached, normal control resumes",
     unknown: "Status unknown",
   },
   runExtension: {
