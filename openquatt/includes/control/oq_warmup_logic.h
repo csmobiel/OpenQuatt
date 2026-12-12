@@ -45,7 +45,8 @@ struct Input {
   float comfort_below_c = NAN;
   bool normal_heat_demand = false;
   bool extension_heat_demand = false;  // Existing run-extension release, never a start permission.
-  bool heating_permitted = true;  // CH permission, not the normal heat-demand qualification.
+  // CH permission, not the normal heat-demand qualification.
+  bool heating_permitted = true;
 };
 
 struct State {
