@@ -1450,7 +1450,7 @@
       });
     }
 
-    return mockResponse(200, {
+    const payload = {
       ok: true,
       storage: {
         events: "psram",
@@ -1481,6 +1481,18 @@
       },
       events,
       buckets: buckets.sort((left, right) => left.hour_start_uptime_s - right.hour_start_uptime_s),
+    };
+    const cursor = url?.searchParams?.get("page");
+    if (!cursor) return mockResponse(200, payload);
+    // Small demo pages exercise the same web path even with the sample dataset.
+    const start = cursor === "start" ? 0 : Number(cursor.split(".")[1]);
+    const total = payload.events.length + payload.buckets.length;
+    const end = Math.min(start + 8, total);
+    return mockResponse(200, {
+      ...payload,
+      events: payload.events.slice(start, end),
+      buckets: payload.buckets.slice(Math.max(start - payload.events.length, 0), Math.max(end - payload.events.length, 0)),
+      page: { gap: false, next: end < total ? `1.${end}.${total}.0.0` : null },
     });
   }
 
@@ -1636,6 +1648,73 @@
 
   function handleApiSecurityStatus() {
     return makeAuthResponse(200, getApiSecurityStatusPayload());
+  }
+
+  // OpenQuatt Cloud: registering takes a moment and a code request first answers 202, so the
+  // preview exercises the same polling as the firmware.
+  const mockCloud = { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0 };
+  const MOCK_CLOUD_CSRF = "mock-cloud-csrf";
+
+  function getCloudStatusPayload() {
+    const registering = mockCloud.registeringUntil > Date.now();
+    if (!registering && mockCloud.registeringUntil) {
+      mockCloud.registeringUntil = 0;
+      mockCloud.registered = true;
+    }
+    return {
+      enabled: mockCloud.registered || registering,
+      state: registering ? "registering" : mockCloud.registered ? "registered" : "off",
+      connected: mockCloud.registered && !registering,
+      error: "none",
+      switching: false,
+      pair_pending: mockCloud.pairReadyAt > Date.now(),
+      auth_enabled: false,
+      host_allowed: true,
+      host: "cloud.openquatt.nl",
+      csrf_token: MOCK_CLOUD_CSRF,
+    };
+  }
+
+  function handleCloudSave(init) {
+    const params = parseAuthFormBody(init);
+    if (params.get("csrf_token") !== MOCK_CLOUD_CSRF) {
+      return makeAuthResponse(403, { ok: false, error: "forbidden" });
+    }
+    if (String(params.get("enabled") || "") === "1") {
+      if (!mockCloud.registered) mockCloud.registeringUntil = Date.now() + 1200;
+    } else {
+      Object.assign(mockCloud, { registered: false, registeringUntil: 0, code: "", codeIssuedAt: 0, pairReadyAt: 0 });
+    }
+    return makeAuthResponse(202, { ok: true });
+  }
+
+  function handleCloudPair(init) {
+    const params = parseAuthFormBody(init);
+    if (params.get("csrf_token") !== MOCK_CLOUD_CSRF) {
+      return makeAuthResponse(403, { ok: false, error: "forbidden" });
+    }
+    getCloudStatusPayload();
+    if (!mockCloud.registered) {
+      return makeAuthResponse(409, { ok: false, error: "not_registered" });
+    }
+    const fresh = String(params.get("fresh") || "") === "1";
+    const remaining = Math.floor((mockCloud.codeIssuedAt + 570000 - Date.now()) / 1000);
+    if (mockCloud.code && remaining > 0 && !fresh) {
+      return makeAuthResponse(200, { ok: true, code: mockCloud.code, expires_in_s: remaining });
+    }
+    if (!mockCloud.pairReadyAt) {
+      mockCloud.pairReadyAt = Date.now() + 1000;
+      return makeAuthResponse(202, { ok: true, pending: true });
+    }
+    if (mockCloud.pairReadyAt > Date.now()) {
+      return makeAuthResponse(202, { ok: true, pending: true });
+    }
+    const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const pick = () => alphabet[Math.floor(Math.random() * alphabet.length)];
+    mockCloud.code = `${pick()}${pick()}${pick()}${pick()}-${pick()}${pick()}${pick()}${pick()}`;
+    mockCloud.codeIssuedAt = Date.now();
+    mockCloud.pairReadyAt = 0;
+    return makeAuthResponse(200, { ok: true, code: mockCloud.code, expires_in_s: 570 });
   }
 
   function getMqttStatusPayload() {
@@ -6184,6 +6263,15 @@
       }
       if (url.pathname === "/api-security/status" && (!init || !init.method || String(init.method).toUpperCase() === "GET")) {
         return handleApiSecurityStatus();
+      }
+      if (url.pathname === "/openquatt/cloud/status" && method === "GET") {
+        return makeAuthResponse(200, getCloudStatusPayload());
+      }
+      if (url.pathname === "/openquatt/cloud/save" && method === "POST") {
+        return handleCloudSave(init || {});
+      }
+      if (url.pathname === "/openquatt/cloud/pair" && method === "POST") {
+        return handleCloudPair(init || {});
       }
       if (url.pathname === "/mqtt/status" && method === "GET") {
         return handleMqttStatus();

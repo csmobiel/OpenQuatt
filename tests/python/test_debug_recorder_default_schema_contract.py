@@ -1,13 +1,13 @@
 from pathlib import Path
 import re
 
+from scripts import generate_debug_recorder_default_fields as default_fields
 from tests.support.process import run_process
 import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG_JS = (ROOT / "openquatt" / "web" / "js" / "src" / "core" / "config.js").read_text()
 RECORDER_SOURCE = (
     ROOT / "components" / "openquatt_debug_recorder" / "OpenQuattDebugRecorder.cpp"
 ).read_text()
@@ -27,9 +27,7 @@ SUPPORTED_DOMAINS = {
 
 
 def debug_recording_keys() -> list[str]:
-    match = re.search(r"export const DEBUG_RECORDING_KEYS = \[(.*?)\];", CONFIG_JS, re.S)
-    assert match is not None
-    return re.findall(r'"([^"]+)"', match.group(1))
+    return default_fields.load_config()[1]
 
 
 class DebugRecorderDefaultSchemaContractTest(unittest.TestCase):
@@ -89,8 +87,8 @@ class DebugRecorderDefaultSchemaContractTest(unittest.TestCase):
     def test_export_duration_describes_window_not_runtime(self) -> None:
         # Ook bij Alles (export_start_index == 0) is duration_s het venster.
         self.assertIn("window_duration_s", RECORDER_SOURCE)
-        self.assertIn('writer.write_uint32(export_duration_s)', RECORDER_SOURCE)
-        self.assertNotIn('writer.write_uint32(snapshot.duration_s)', RECORDER_SOURCE)
+        self.assertIn('writer.write_uint(export_duration_s)', RECORDER_SOURCE)
+        self.assertNotIn('writer.write_uint(snapshot.duration_s)', RECORDER_SOURCE)
 
     def test_partial_event_count_skips_window_initial(self) -> None:
         self.assertIn("if (index > 0) snapshot->event_count += sample_event_count_(sample);", RECORDER_SOURCE)

@@ -1123,6 +1123,51 @@ bool OpenQuattEnergyHistory::read_http_hour_day_record_(uint32_t slot_index) {
   return true;
 }
 
+bool OpenQuattEnergyHistory::visit_recent_hours(uint32_t from_date_key,
+                                                const std::function<void(const HourEnergy&)>& visit) {
+  if (!visit || !this->runtime_storage_ready()) {
+    return false;
+  }
+  // Never wait: HTTP imports can hold the mutex across a flash erase and archive scan.
+  const HourStateLock lock(this->hour_state_mutex_, 0);
+  if (!lock) {
+    return false;
+  }
+  const auto known = [](uint32_t wh) { return wh == UNKNOWN_WH ? 0U : wh; };
+  const auto emit = [&](uint32_t date_key, uint8_t hour, const EnergyHistoryValues& values) {
+    visit(HourEnergy{date_key, hour, known(values.electrical_input_wh), known(values.cooling_input_wh),
+                     known(values.heatpump_heat_output_wh), known(values.boiler_heat_output_wh)});
+  };
+
+  // After a restart only today is restored into the live hours; earlier days come from flash. A day
+  // can be stored several times (partial flushes), so read oldest first and let newer records win.
+  static constexpr uint32_t RECENT_HOUR_DAY_RECORDS = 32;
+  if (this->is_hour_partition_ready_() && this->next_hour_flash_sequence_ > 0U) {
+    const uint32_t slots = static_cast<uint32_t>(this->hour_flash_slot_count_);
+    const uint32_t newest = this->next_hour_flash_sequence_;
+    const uint32_t scan = std::min({slots, newest, RECENT_HOUR_DAY_RECORDS});
+    auto& record = this->hour_flash_slot_buffer_.record;
+    for (uint32_t sequence = newest - scan; sequence < newest; ++sequence) {
+      if (!this->read_hour_day_record_(sequence % slots, &record) || !this->hour_day_record_valid_(record) ||
+          record.sequence != sequence || record.date_key < from_date_key) {
+        continue;
+      }
+      for (uint8_t hour = 0; hour < 24U; ++hour) {
+        if ((record.hour_mask & (1UL << hour)) != 0U && record_has_values_(record.hours[hour])) {
+          emit(record.date_key, hour, record.hours[hour]);
+        }
+      }
+    }
+  }
+
+  for (const auto& record : this->state_()->hour_records) {
+    if (record.valid && record.date_key >= from_date_key && record.hour <= 23U && record_has_values_(record.values)) {
+      emit(record.date_key, record.hour, record.values);
+    }
+  }
+  return true;
+}
+
 OpenQuattEnergyHistory::EnergyHistoryHourRecord OpenQuattEnergyHistory::copy_live_hour_record_(size_t slot_index) {
   const HourStateLock lock(this->hour_state_mutex_);
   return lock ? this->state_()->hour_records[slot_index] : EnergyHistoryHourRecord{};
@@ -1717,24 +1762,36 @@ uint32_t OpenQuattEnergyHistory::observe_daily_date_(const ESPTime& now) {
   return date_key;
 }
 
-void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, costs::Auxiliary source) {
-  this->cost_meter_.configure(millis(), costs::price_micros(electricity), costs::price_micros(gas), source);
+void OpenQuattEnergyHistory::set_cost_rates(double electricity, double gas, costs::Auxiliary source,
+                                            costs::FixedElectricityPlan plan, double off_peak, uint8_t off_peak_start,
+                                            uint8_t off_peak_end, bool already_settled) {
+  const costs::FixedElectricityRates rates{costs::price_micros(electricity), costs::price_micros(off_peak), plan,
+                                           off_peak_start, off_peak_end};
+  if (this->fixed_electricity_.differs(rates)) {
+    if (!already_settled && (this->fixed_electricity_.active() || rates.dual())) this->capture_day_totals();
+    this->fixed_electricity_.configure(rates, millis());
+  }
+  this->cost_meter_.configure(millis(), rates.dual() ? costs::NO_PRICE : rates.normal, costs::price_micros(gas),
+                              source);
 }
 
 #ifdef USE_OPENQUATT_WEATHER
-void OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
+bool OpenQuattEnergyHistory::set_dynamic_cost_rates(bool electricity, bool gas, double electricity_fee,
                                                     double gas_fee) {
-  if (this->state_() == nullptr) return;
+  if (this->state_() == nullptr) return false;
   const auto electric_fee = costs::price_micros(electricity_fee);
   const auto gas_fee_micros = costs::price_micros(gas_fee);
-  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return;
+  if (!this->state_()->dynamic_tariffs.config_changed(electricity, gas, electric_fee, gas_fee_micros)) return false;
   // Settle already measured usage before changing the selected source or fee.
   this->capture_day_totals();
   this->state_()->dynamic_tariffs.configure(electricity, gas, electric_fee, gas_fee_micros);
+  return true;
 }
 #endif
 
-void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid) { this->cost_meter_.auxiliary_quality(valid); }
+void OpenQuattEnergyHistory::set_cost_auxiliary_quality(bool valid, float power_w) {
+  this->cost_meter_.auxiliary_quality(valid, power_w);
+}
 
 void OpenQuattEnergyHistory::set_cost_electricity_quality(bool valid) { this->cost_meter_.electricity_quality(valid); }
 
@@ -1747,9 +1804,6 @@ void OpenQuattEnergyHistory::capture_day_totals() {
   const auto now = ESPTime::from_epoch_local(wall.tv_sec);
   if (!now.is_valid()) return;
   const uint64_t utc_ms = static_cast<uint64_t>(wall.tv_sec) * 1000U + static_cast<uint32_t>(wall.tv_usec) / 1000U;
-#ifdef USE_OPENQUATT_WEATHER
-  const bool dynamic_tariffs = this->state_()->dynamic_tariffs.active();
-#endif
   const uint32_t date_key = this->observe_daily_date_(now);
   if (date_key == 0U || !this->daily_counters_ready_.all()) {
     return;
@@ -1786,23 +1840,24 @@ void OpenQuattEnergyHistory::capture_day_totals() {
     const auto sample_ms = millis();
     const auto epoch = static_cast<uint32_t>(now.timestamp);
     const auto raw_heat = costs::daily_units(kwh[5]);
+    costs::TariffSchedule electricity_schedule{}, gas_schedule{};
+    const costs::TariffSchedule *electricity = nullptr, *gas = nullptr;
 #ifdef USE_OPENQUATT_WEATHER
-    if (dynamic_tariffs) {
-      costs::TariffSchedule electricity_schedule, gas_schedule;
-      this->cost_meter_.capture(
-          date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms,
-          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
-                                                   electricity_schedule),
-          this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule),
-          local_day_ms, &booking, &previous_booking);
+    if (this->state_()->dynamic_tariffs.active()) {
+      electricity = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::ELECTRICITY, sample_ms,
+                                                             electricity_schedule);
+      gas = this->state_()->dynamic_tariffs.schedule(costs::energyzero::Carrier::GAS, sample_ms, gas_schedule);
       this->track_costs_ = true;
-    } else
-#endif
-    {
-      this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat, 0, nullptr, nullptr,
-                                local_day_ms, &booking, &previous_booking);
-      this->track_costs_ |= this->cost_meter_.configured();
     }
+#endif
+    costs::TariffPeriod fixed_periods[2];
+    if (electricity == nullptr && this->fixed_electricity_.active()) {
+      electricity_schedule = {fixed_periods, this->fixed_electricity_.periods(utc_ms, sample_ms, fixed_periods)};
+      electricity = &electricity_schedule;
+    }
+    this->cost_meter_.capture(date_key, sample_ms, epoch, raw_electricity, raw_heat, utc_ms, electricity, gas,
+                              local_day_ms, &booking, &previous_booking);
+    this->track_costs_ |= electricity != nullptr || this->cost_meter_.configured();
   }
   if (previous_booking.flags) {
     const time_t before = now.timestamp - (now.minute * 60 + now.second) - 1;
