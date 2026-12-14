@@ -70,15 +70,19 @@ class Runtime {
   // A consumer may run after a selected goal changes but before update().
   // Hold the previous goal for a new raise with sufficient room gap; only update starts a session.
   ControlTarget control_target(float requested_c, float trigger_c, bool enabled, float room_c, float step_c = 0.1f,
-                               bool normal_heat_demand = false, bool extension_heat_demand = false) const {
+                               bool normal_heat_demand = false, bool extension_heat_demand = false,
+                               float comfort_below_c = NAN) const {
     // A lower thermostat goal cancels the limiter for consumers immediately;
     // update() remains the sole owner of the session/baseline transition.
     const bool extension = trigger_c == 0.0f && normal_heat_demand && extension_heat_demand;
     const bool active = enabled && this->active() && std::isfinite(requested_c) &&
                         requested_c >= this->state_.last_requested_c - 0.0001f &&
                         (!this->state_.extension_session || extension);
+    const bool timeout_blocked =
+        this->state_.timeout_lockout &&
+        !oq_warmup::timeout_released(this->state_, requested_c, room_c, comfort_below_c, extension);
     const bool pending_zero = enabled && trigger_c == 0.0f && normal_heat_demand &&
-                              (!this->state_.active || this->reset_pending_) && !this->state_.timeout_lockout &&
+                              (!this->state_.active || this->reset_pending_) && !timeout_blocked &&
                               std::isfinite(requested_c) && std::isfinite(room_c) && std::isfinite(step_c) &&
                               step_c >= 0.1f && step_c <= 0.5f && (room_c < requested_c || extension);
     const bool pending_raise =

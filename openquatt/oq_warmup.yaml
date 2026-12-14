@@ -3,8 +3,8 @@
 # ==============================================================================
 # Controlled warmup is supported by automatic Power House heating.
 # Settings persist; the runtime session and previous setpoint never persist.
-# Keep the six-float NVS layout compatible; slots 4/5 hold fixed safety limits.
-# Four public settings still use one blob (3 NVS entries).
+# Keep the six-float NVS layout compatible; slot 4 is fixed, slot 5 is maximum duration.
+# Five public settings still use one blob (3 NVS entries).
 # Ignore template setup callbacks until the restored block is applied.
 esphome:
   on_boot:
@@ -51,6 +51,7 @@ switch:
       - lambda: |-
           if (id(oq_warmup_settings_ready)) id(oq_warmup_settings)[0] = 0.0f;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::DISABLED);
+          oq_power_house_runtime::runtime().clear_warmup_low_load_request();
   - id: !extend oq_enabled
     on_turn_on:
       then:
@@ -89,6 +90,7 @@ number:
           }
           id(oq_warmup_settings)[1] = x;
           oq_warmup_runtime::runtime().invalidate(oq_warmup::Status::SETTINGS_CHANGED);
+          oq_power_house_runtime::runtime().clear_warmup_low_load_request();
 
   - platform: template
     id: oq_warmup_step_c
@@ -270,10 +272,13 @@ interval:
           const auto &setpoint = inputs.setpoint;
           const bool fresh = room.valid && setpoint.valid && room.fresh && setpoint.fresh && !room.held && !setpoint.held;
           const bool normal_heat_demand = id(oq_warmup_enabled).state && automatic && demand.eligible;
+          const bool heating_permitted = id(heating_enable_valid).has_state() && id(heating_enable_valid).state &&
+              id(heating_enable_selected).has_state() && id(heating_enable_selected).state;
           const bool changed = oq_warmup_runtime::runtime().update(
               {static_cast<uint32_t>(millis()), id(oq_warmup_enabled).state, automatic, fresh,
                room.configuration_generation, setpoint.configuration_generation, room.value,
-               setpoint.value, id(ph_comfort_band_below_c).state, normal_heat_demand, demand.extension_eligible},
+               setpoint.value, id(ph_comfort_band_below_c).state, normal_heat_demand, demand.extension_eligible,
+               heating_permitted},
               {id(oq_warmup_trigger_c).state, id(oq_warmup_step_c).state,
                oq_warmup::duration_ms(id(oq_warmup_step_minutes).state, 60000.0f, 5.0f, 120.0f),
                oq_warmup::duration_hours(id(oq_warmup_max_hours).state)});

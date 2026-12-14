@@ -123,7 +123,7 @@ inline StartPreparation prepare_start(const NormalStartInput& input, const oq_he
                                       bool enabled, float room_c, float step_c) {
   const auto normal = evaluate_normal_gate(input.gate, input.intent, state);
   const auto target = warmup.control_target(requested_c, trigger_c, enabled, room_c, step_c, normal.eligible,
-                                            normal.extension_eligible);
+                                            normal.extension_eligible, input.intent.comfort_below_c);
   return {normal, target};
 }
 

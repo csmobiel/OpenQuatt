@@ -972,7 +972,10 @@ class Runtime {
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
+  void clear_warmup_low_load_request() { this->warmup_low_load_request_w_ = NAN; }
   float low_load_request_w(float hp_request_w) const {
+    if (!id(oq_warmup_enabled).state || id(oq_warmup_trigger_c).state != 0.0f || !id(ph_run_extension_enabled).state)
+      return hp_request_w;
     return std::isfinite(hp_request_w) && hp_request_w > 0.0f && std::isfinite(this->warmup_low_load_request_w_)
                ? this->warmup_low_load_request_w_
                : hp_request_w;
