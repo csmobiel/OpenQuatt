@@ -127,7 +127,9 @@ een gekwalificeerde warmtevraag heeft, ook bij een herstart na Langer doorverwar
 starttoestemming en beveiligingen blijven gelden. Bij zo'n herstart kan de sessie
 op of boven het einddoel actief blijven zonder boost; anders eindigt de sessie
 bij bereikt comfort. Bij 0,0 °C groeit de boost niet tijdens een CH-blokkade.
-Na vrijgave begint een nieuwe staptijd. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
+Als de sessie actief blijft, begint na vrijgave een nieuwe staptijd en telt
+de oorspronkelijke sessieduur door. Een sessie na Langer doorverwarmen kan
+eindigen als de herstartcontext wegvalt. Na de ingestelde limiet (1–24 uur, standaard 8 uur) neemt
 de normale regeling over. Opwarmen kan langer duren; een
 energiebesparing is niet gegarandeerd.
 De stooklijn gebruikt deze functie niet.

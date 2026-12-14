@@ -266,7 +266,9 @@ toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
 vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
 wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij
-uitschakelen of wijzigen van de startgrens direct gewist. Fysieke compressorfeedback, niet enkel een commando, bevestigt de run.
+uitschakelen van Geleidelijk opwarmen of Langer doorverwarmen, of wijzigen van
+de startgrens, direct gewist. Fysieke compressorfeedback, niet enkel een
+commando, bevestigt de run.
 Tijdens deze herstartcontext blijft de sessie op of boven het echte setpoint
 actief zonder boost; onder het setpoint begint een nieuwe stap. De bestaande
 comfortstop, setback, tijdslimiet en veiligheidsvoorwaarden blijven leidend.
@@ -278,10 +280,12 @@ een volledige staptijd voordat verdere groei is toegestaan; het vaste tussendoel
 de passende boost en de oorspronkelijke sessiestart blijven behouden. Een reeds
 bereikt tussendoel heeft voorrang en reset de boost zoals voorheen. Ook een consumer
 die vóór de 1s-owner het hogere setpoint leest, kan geen verborgen boost vrijgeven.
-Bij een actieve nulgrenssessie zonder CH-vrijgave wordt geen boosttijd opgebouwd;
-na vrijgave begint een volledige staptijd. Dit verandert de wall-clock sessielimiet
-niet en geldt niet voor positieve startgrenzen. Eén vluchtige statusvlag onthoudt
-de onderbreking. De comfortband, waterbegrenzing en opslaglayout veranderen niet.
+Bij een actieve nulgrenssessie zonder CH-vrijgave wordt geen boosttijd opgebouwd.
+Zolang de sessie actief blijft, telt de oorspronkelijke sessieduur door en begint
+na vrijgave een volledige staptijd. Een sessie na Langer doorverwarmen kan echter
+eindigen als de herstartcontext wegvalt; de bestaande beëindigingsvoorwaarden
+blijven gelden. Dit geldt niet voor positieve startgrenzen. Eén vluchtige
+statusvlag onthoudt de onderbreking. De comfortband, waterbegrenzing en opslaglayout veranderen niet.
 
 Het service-statuspakket behoudt statuscodes en packed wireformat; elapsed-
 weergave is begrensd op 24 uur. Een historische tijdslimietmelding toont de

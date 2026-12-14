@@ -127,8 +127,10 @@ groter dan het verschil tussen het tussendoel en de gewenste temperatuur.
 Bij een begrensde boost wacht OpenQuatt na een verhoging die weer ruimte geeft
 een volledige staptijd voordat de boost verder groeit. Zo kan er geen verborgen
 boost vrijkomen; een al passende boost blijft behouden. Bij 0,0 °C bouwt een
-lopende sessie geen boost op als de verwarmingsvrijgave ontbreekt. Na vrijgave
-begint een volledige staptijd; de totale sessieduur blijft doortellen. Na de ingestelde limiet
+lopende sessie geen boost op als de verwarmingsvrijgave ontbreekt. Zolang de
+sessie actief blijft, telt de totale sessieduur door en begint na vrijgave een
+volledige staptijd. Een sessie na Langer doorverwarmen kan eindigen als de
+herstartcontext wegvalt. Na de ingestelde limiet
 van 1–24 uur neemt de normale regeling over. Bij 0,0 °C kan een nieuwe sessie
 starten bij een nieuwe normale warmtevraag. Bij 0,5–5,0 °C is daarvoor een
 nieuwe setpointverhoging met voldoende kamerverschil nodig.

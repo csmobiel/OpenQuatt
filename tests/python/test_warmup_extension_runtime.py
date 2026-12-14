@@ -25,6 +25,10 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         methods.append(clear.group())
         off_callback = yaml.split('    on_turn_off:', 1)[1].split('  - id: !extend oq_enabled', 1)[0]
         self.assertIn('oq_power_house_runtime::runtime().clear_warmup_low_load_request();', off_callback)
+        strategy_yaml = (ROOT / 'openquatt/oq_power_house_strategy.yaml').read_text()
+        extension_switch = strategy_yaml.split('    id: ph_run_extension_enabled\n', 1)[1].split('\nselect:', 1)[0]
+        self.assertIn('    on_turn_off:\n      - lambda: |-\n', extension_switch)
+        extension_off = extension_switch.split('    on_turn_off:\n      - lambda: |-\n', 1)[1].strip()
         observer = re.search(r'^    this->warmup_extension_restart_ = .*?^    this->run_extension_state_ = run_ext_decision.next;', runtime, re.M | re.S)
         self.assertIsNotNone(observer)
         # Compile the actual post-extension cap and HP slew handoff, not a
@@ -232,6 +236,9 @@ namespace oq_power_house_runtime {
   };
   Runtime& runtime() { static Runtime value; return value; }
 }
+static void extension_off_callback() {
+''' + extension_off + r'''
+}
 static bool owner_tick() {
 ''' + owner + r'''
     return changed;
@@ -302,6 +309,17 @@ int main() {
   ph.clear_warmup_low_load_request();  // The actual off callback clears the cached request.
   oq_warmup_enabled.state = true;
   assert(ph.low_load_request_w(1800.0f) == 1800.0f);
+  assert(ph.request(input, decision, candidates) == 1800.0f);
+  assert(ph.low_load_request_w(1800.0f) == 5400.0f);
+  // Extension off/on between PH ticks must not resurrect the cached request.
+  ph_run_extension_enabled.state = false;
+  low.requested_power_w = ph.low_load_request_w(1800.0f);
+  assert(low.requested_power_w == 1800.0f && !sup::update_low_load(low, {}).heating_request);
+  extension_off_callback();
+  ph_run_extension_enabled.state = true;
+  low.requested_power_w = ph.low_load_request_w(1800.0f);
+  assert(low.requested_power_w == 1800.0f && !sup::update_low_load(low, {}).heating_request);
+  // A new eligible PH tick may publish a fresh override.
   assert(ph.request(input, decision, candidates) == 1800.0f);
   assert(ph.low_load_request_w(1800.0f) == 5400.0f);
   auto selected = dispatch::decide_dispatch(candidates, limits, {});
