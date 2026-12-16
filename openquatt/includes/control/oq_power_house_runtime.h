@@ -149,9 +149,9 @@ class Runtime {
     };
     const bool applied_active = id(hp1_last_applied_level) > 0 ||
 #if OQ_TOPOLOGY_DUO
-                                   id(hp2_last_applied_level) > 0;
+                                id(hp2_last_applied_level) > 0;
 #else
-                                   false;
+                                false;
 #endif
     const bool compressor_active = gate.warmup_enabled && id(oq_warmup_trigger_c).state == 0.0f
                                        ? this->warmup_compressor_active()
@@ -339,7 +339,8 @@ class Runtime {
          id(heating_enable_selected).has_state() && id(heating_enable_selected).state, intent_room_fresh,
          intent_setpoint_fresh, intent_compressor_active, oq_heat_intent_runtime::setpoint_source_code(), intent_room_c,
          intent_setpoint_c, room_resume_delta_c, 10000UL, intent_setpoint_c},
-        effective_target_c, warming, id(oq_warmup_trigger_c).state, intent_compressor_active ? 1 : 0, this->intent_state_);
+        effective_target_c, warming, id(oq_warmup_trigger_c).state, intent_compressor_active ? 1 : 0,
+        this->intent_state_);
     const auto& intent = intent_result.decision;
     this->intent_state_ = intent.next;
     // An interrupted recovery re-enters through the normal confirmed path.
@@ -691,8 +692,8 @@ class Runtime {
     if (intent_result.zero_trigger_pending && !start_preparation.normal.extension_eligible && intent.fast_start &&
         demand.valid && !demand.external && dispatch_input.performance_valid && water_guard_clear &&
         room_inputs_valid && heating_allowed && !run_ext_decision.force_comfort_stop && !protection_hold &&
-        !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost &&
-        !hp1_oil_return && !hp2_oil_return && !any_resume_pending) {
+        !hp1_defrost_active && !hp2_defrost_active && !hp1_valve_defrost && !hp2_valve_defrost && !hp1_oil_return &&
+        !hp2_oil_return && !any_resume_pending) {
       ordinary_start_w = this->ordinary_warmup_start_request(demand_input, demand_tuning, minimum_viable_w);
     }
     const float request_limit_w = oq_supervisory_power_runtime::runtime().request_limit_w(demand_input.rated_w);
@@ -1004,15 +1005,15 @@ class Runtime {
   float defrost_recovery_extra_w() const { return this->defrost_recovery_extra_w_; }
   float run_extension_floor_w() const { return this->run_ext_floor_w_; }
   float run_extension_effective_w() const { return this->run_ext_effective_w_; }
-  float ordinary_warmup_start_request(oq_power_house::DemandInput input,
-                                      const oq_power_house::DemandTuning& tuning, float minimum_w) {
+  float ordinary_warmup_start_request(oq_power_house::DemandInput input, const oq_power_house::DemandTuning& tuning,
+                                      float minimum_w) {
     input.setpoint_c = id(room_setpoint_selected).state;
     const auto normal = oq_power_house::decide_demand(input, tuning, this->warmup_normal_demand_state_);
     this->warmup_normal_demand_state_ = normal.next;
     if (!normal.valid || normal.external) return NAN;
-    return std::isfinite(minimum_w) && input.water_limit_factor >= 0.999f
-               ? std::max(normal.requested_w, minimum_w)
-               : normal.requested_w;
+    if (std::isfinite(minimum_w) && input.water_limit_factor >= 0.999f)
+      return std::max(normal.requested_w, minimum_w);
+    return normal.requested_w;
   }
   void publish_warmup_low_load_request(bool request_active, bool extension_minimum_active, float effective_requested_w,
                                        float ordinary_start_w, float request_limit_w) {
