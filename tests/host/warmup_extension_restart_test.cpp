@@ -313,6 +313,8 @@ static void test_extension_timeout_context_transition() {
   assert(runtime.status() == warm::Status::TIME_LIMIT);
   in.extension_heat_demand = false;
   ++in.now_ms;
+  // An explicit invalidation must retain the timeout across the same demand.
+  runtime.invalidate(warm::Status::MODE_CHANGED);
   // The same uninterrupted demand must not restart merely because the
   // extension context disappears while the room is already in the band.
   assert(!runtime.control_target(20.0f, 0.0f, true, in.room_c, 0.1f, true, false, 0.2f).limited);

@@ -254,6 +254,8 @@ sessie geldt direct vanaf de oorspronkelijke starttijd; korter zetten kan dus
 de sessie bij de eerstvolgende lifecycle-tick beëindigen. Na time-out blijft
 dezelfde ongewijzigde koude vraag vergrendeld voor warmup; een nieuw setpoint of
 het verlaten van de normale koude startgrens maakt herkwalificatie mogelijk.
+Na een sessie met Langer doorverwarmen moet bovendien de gekwalificeerde
+warmtevraag wegvallen; alleen een contextwisseling heft de vergrendeling niet op.
 De owner en de read-only startvoorbereiding gebruiken hetzelfde vrijgavecriterium;
 de consumer wijzigt de sessiestatus niet.
 De duurinstelling zelf wordt niet apart opgeslagen in een nieuw NVS-veld.
@@ -263,6 +265,8 @@ na `WAIT_WARM_RESTART`. Die observatie geeft geen zelfstandig startrecht. Bij ee
 toegestane herstart kan de dispatchvraag worden begrensd op het laagst haalbare
 vermogen, zonder de oorspronkelijke vraag voor de low-load-startcontrole te
 wijzigen. De normale dispatcher behoudt zijn kandidaatvoorkeuren en toleranties.
+Bij uitsluitend ketelbedrijf is de nieuwe automatische nulgrensregeling niet actief;
+de bestaande positieve startgrenzen en hybride ondersteuning blijven ongewijzigd.
 De low-load-override geldt alleen in de toepasselijke modus en wordt bij
 uitschakelen van Geleidelijk opwarmen of Langer doorverwarmen, of wijzigen van
 de startgrens, direct gewist. Fysieke compressorfeedback, niet enkel een
