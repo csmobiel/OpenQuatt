@@ -346,6 +346,9 @@ static void test_timeout_cumulative_setpoint() {
       assert(!runtime.control_target(goal, 0.0f, true, in.room_c, 0.1f, true, extension, 0.2f).limited);
       runtime.update(in, short_session);
       assert(!runtime.active());
+      runtime.invalidate(warm::Status::MODE_CHANGED);
+      runtime.update(in, short_session);
+      assert(!runtime.active());
     }
     in.requested_c = 20.012f;
     ++in.now_ms;
