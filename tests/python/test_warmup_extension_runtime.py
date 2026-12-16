@@ -333,6 +333,17 @@ int main() {
   oq_boiler_only_runtime::selected = true;
   assert(ph.request(input, decision, candidates) == 5400.0f);
   assert(ph.low_load_request_w(1800.0f) == 1800.0f);
+  // A new zero-trigger session must not alter the boiler-only room target.
+  oq_control_mode_code = 1;
+  room_temp_selected.state = 18.0f;
+  hp1_last_applied_level = 1;
+  const auto boiler_gate = ph.normal_start_input(clock_ms, true, true, true);
+  assert(!oq_power_house_tick_core::evaluate_normal_gate(boiler_gate.gate, boiler_gate.intent, ph.intent_state_).eligible);
+  owner_tick();
+  assert(!warmup.active());
+  hp1_last_applied_level = 0;
+  oq_control_mode_code = 98;
+  room_temp_selected.state = 18.6875f;
   auto boiler_stop = decision;
   boiler_stop.force_comfort_stop = true;
   boiler_stop.warm_restart_c = 18.4f;
