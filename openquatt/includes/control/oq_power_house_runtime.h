@@ -1011,8 +1011,7 @@ class Runtime {
     const auto normal = oq_power_house::decide_demand(input, tuning, this->warmup_normal_demand_state_);
     this->warmup_normal_demand_state_ = normal.next;
     if (!normal.valid || normal.external) return NAN;
-    if (std::isfinite(minimum_w) && input.water_limit_factor >= 0.999f)
-      return std::max(normal.requested_w, minimum_w);
+    if (std::isfinite(minimum_w) && input.water_limit_factor >= 0.999f) return std::max(normal.requested_w, minimum_w);
     return normal.requested_w;
   }
   void publish_warmup_low_load_request(bool request_active, bool extension_minimum_active, float effective_requested_w,
