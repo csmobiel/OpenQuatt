@@ -108,9 +108,8 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build exact PR base bundles for size comparison
-        if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: cd869d25dc124ceefbca1c1be36fc57edb39fb97
         run: |
           baseline_root="${RUNNER_TEMP}/openquatt-web-baseline"
           mkdir -p "${baseline_root}"
@@ -123,7 +122,7 @@ jobs:
 
       - name: Build and test web bundles
         env:
-          OPENQUATT_WEB_BUNDLE_BASE_REF: ${{ github.event.pull_request.base.sha }}
+          OPENQUATT_WEB_BUNDLE_BASE_REF: cd869d25dc124ceefbca1c1be36fc57edb39fb97
         run: npm run check:web
 
       - name: Run web smoke checks
