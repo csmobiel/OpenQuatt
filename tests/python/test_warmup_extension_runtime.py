@@ -32,6 +32,8 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         observer = re.search(r'^    this->warmup_extension_restart_ = .*?^    this->run_extension_state_ = run_ext_decision.next;', runtime, re.M | re.S)
         self.assertIsNotNone(observer)
         start = runtime[runtime.index('    const auto start_preparation ='):runtime.index('    const bool normal_heat_demand =')]
+        final_intent = runtime[runtime.index('    const auto intent_result = oq_power_house_tick_core::evaluate_final('):
+                               runtime.index('    const auto& intent = intent_result.decision;')]
         # Compile the actual post-extension cap and HP slew handoff, not a
         # second implementation of the request pipeline.
         cap = runtime[runtime.index('    const float effective_requested_w ='):
@@ -153,6 +155,17 @@ namespace oq_power_house_runtime {
 ''' + start + r'''
       return start_preparation;
     }
+    oq_power_house_tick_core::FinalIntentResult final_intent(float effective_target_c, bool warming) {
+      const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
+      const uint32_t now_ms = clock_ms;
+      struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
+      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+      const bool intent_room_fresh = input.intent.room_fresh, intent_setpoint_fresh = input.intent.setpoint_fresh;
+      const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
+      const float room_resume_delta_c = input.intent.comfort_below_c;
+''' + final_intent + r'''
+      return intent_result;
+    }
     void observe(const oq_power_house_run_extension::Input& run_ext_input,
                  const oq_power_house_run_extension::Decision& run_ext_decision, bool physical_feedback = false) {
       const bool extension_setpoint_dropped = ext_setpoint_dropped(run_ext_input.setpoint_c);
@@ -257,10 +270,54 @@ static bool owner_tick() {
 ''' + owner + r'''
     return changed;
 }
-int main() {
+int main(int argc, char** argv) {
   namespace ext = oq_power_house_run_extension;
   auto& ph = oq_power_house_runtime::runtime();
   auto& warmup = oq_warmup_runtime::runtime();
+  if (argc > 1 && std::string(argv[1]) == "physical-start") {
+    oq_control_mode_code = 1;
+    ph_run_extension_enabled.state = false;
+    room_temp_selected.state = 19.85f;
+    room_setpoint_selected.state = 19.7f;
+    auto first = ph.final_intent(19.7f, false);
+    ph.intent_state_ = first.decision.next;
+    room_setpoint_selected.state = 20.0f;
+    clock_ms += 1000;
+    auto start = ph.final_intent(19.95f, true);
+    assert(start.zero_trigger_pending && start.decision.fast_start);
+    ph.intent_state_ = start.decision.next;
+    hp1_last_applied_level = 1;
+    ++clock_ms;
+    auto waiting = ph.final_intent(19.95f, true);
+    assert(waiting.zero_trigger_pending && !waiting.decision.room_recovery_active);
+    return 0;
+  }
+  if (argc > 1 && std::string(argv[1]) == "ordinary-low-load") {
+    oq_control_mode_code = 1;
+    ph_run_extension_enabled.state = false;
+    room_temp_selected.state = 18.0f;
+    room_setpoint_selected.state = 20.0f;
+    namespace demand = oq_power_house;
+    const demand::DemandTuning tuning{0, 1500, 0.2f, 0.2f, 2, 1, 0.2f};
+    const demand::DemandInput original{clock_ms, 15, -10, 15, 6000, 18, 20, NAN, 1, false};
+    auto reduced = original;
+    reduced.setpoint_c = 18.1f;
+    const auto normal = demand::decide_demand(original, tuning, {});
+    const auto gentle = demand::decide_demand(reduced, tuning, {});
+    const auto floor = [](float watts) {
+      return oq_power_house_warmup_policy::apply_recovery_floor(
+          {watts, watts, watts, 0, NAN, 1800, true, true}).requested_w;
+    };
+    assert(normal.valid && gentle.valid && floor(normal.requested_w) > 1980 && floor(gentle.requested_w) == 1800);
+    namespace sup = oq_supervisory_state;
+    sup::LowLoadInput low{clock_ms, true, true, true, floor(normal.requested_w), 1800, 0.75f, 1.1f, 200, 900, 1300, 100000};
+    assert(sup::update_low_load(low, {}).heating_request);
+    // Production cache has no ordinary-start publisher; the existing accessor
+    // also ignores it when Extended heating is disabled.
+    low.requested_power_w = ph.low_load_request_w(floor(gentle.requested_w));
+    assert(sup::update_low_load(low, {}).heating_request);
+    return 0;
+  }
   owner_tick();
   assert(!warmup.active());
   // Synthetic dispatch model: the existing optimizer must choose a single
@@ -670,6 +727,9 @@ int main() {
                                                    f'-DOQ_POWER_HOUSE_LEARNING_TARGET={learning}')
                         subprocess.run([*command, str(path), '-o', str(binary)], check=True, timeout=60)
                         subprocess.run([str(binary)], check=True, timeout=20)
+                    for scenario in ('ordinary-low-load', 'physical-start'):
+                        with self.subTest(duo=duo, learning=learning, scenario=scenario):
+                            subprocess.run([str(binary), scenario], check=True, timeout=20)
 
 
 if __name__ == '__main__':
