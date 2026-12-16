@@ -128,18 +128,19 @@ inline bool timeout_released(const State& state, float requested_c, float room_c
 // A cancelled session never establishes a baseline from unavailable input.
 inline State evaluate(const Input& in, const Settings& settings, State state) {
   if (!in.enabled) return cancel(Status::DISABLED);
-  if (!in.automatic_heating) return cancel(Status::MODE_CHANGED, state.timeout_lockout, state.last_requested_c, state.timeout_extension_lockout);
+  if (!in.automatic_heating)
+    return cancel(Status::MODE_CHANGED, state.timeout_lockout, state.last_requested_c, state.timeout_extension_lockout);
   if (!in.fresh || in.room_source == 0 || in.setpoint_source == 0 || !std::isfinite(in.room_c) ||
       !std::isfinite(in.requested_c) || in.requested_c <= 0.0f || !std::isfinite(in.comfort_below_c) ||
       in.comfort_below_c < 0.0f || !valid_settings(settings))
-    return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c, state.timeout_extension_lockout);
+    return cancel(Status::INPUT_UNAVAILABLE, state.timeout_lockout, state.last_requested_c,
+                  state.timeout_extension_lockout);
 
   const bool zero_blocked = settings.trigger_c == 0.0f && !in.heating_permitted;
   const bool normal_heat_demand = in.normal_heat_demand && !zero_blocked;
   const bool extension = settings.trigger_c == 0.0f && normal_heat_demand && in.extension_heat_demand;
-  if (state.timeout_lockout &&
-      timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension,
-                       normal_heat_demand || !in.heating_permitted)) {
+  if (state.timeout_lockout && timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension,
+                                               normal_heat_demand || !in.heating_permitted)) {
     state.timeout_lockout = false;
     state.timeout_extension_lockout = false;
   }

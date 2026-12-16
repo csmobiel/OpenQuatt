@@ -192,8 +192,7 @@ class Runtime {
                                  id(oq_strategy_heat_request_active)),
         this->intent_state_, oq_warmup_runtime::runtime(), id(room_setpoint_selected).state,
         id(oq_warmup_trigger_c).state,
-        id(oq_warmup_enabled).state &&
-            !(id(oq_warmup_trigger_c).state == 0.0f && oq_boiler_only_runtime::requested()),
+        id(oq_warmup_enabled).state && !(id(oq_warmup_trigger_c).state == 0.0f && oq_boiler_only_runtime::requested()),
         id(room_temp_selected).state, id(oq_warmup_step_c).state);
     const bool normal_heat_demand = start_preparation.normal.eligible;
     const auto& warmup = start_preparation.target;
