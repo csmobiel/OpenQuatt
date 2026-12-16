@@ -166,7 +166,7 @@ namespace oq_power_house_runtime {
     oq_power_house_tick_core::FinalIntentResult final_intent(float effective_target_c, bool warming) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
       const uint32_t now_ms = clock_ms;
-      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+      const int applied_total = oq_heating_external_support_run ? 0 : hp1_last_applied_level + hp2_last_applied_level;
       const bool intent_room_fresh = input.intent.room_fresh, intent_setpoint_fresh = input.intent.setpoint_fresh;
       const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
       const float room_resume_delta_c = input.intent.comfort_below_c;
@@ -346,6 +346,10 @@ int main(int argc, char** argv) {
     const auto result = ph.final_intent(20.0f, true);
     assert(result.zero_trigger_pending && !result.decision.room_recovery_active);
     assert(!result.decision.fast_start);
+    assert(!oq_power_house_warmup_policy::recovery_floor_active(result.decision, 1800.0f, 1.0f));
+    oq_heating_external_support_run = false;
+    const auto house = ph.final_intent(20.0f, true);
+    assert(!house.zero_trigger_pending && house.decision.room_recovery_active);
     return 0;
   }
   if (argc > 1 && std::string(argv[1]) == "reference-interruption") {
