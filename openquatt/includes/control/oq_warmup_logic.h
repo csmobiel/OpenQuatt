@@ -139,8 +139,9 @@ inline State evaluate(const Input& in, const Settings& settings, State state) {
   const bool zero_blocked = settings.trigger_c == 0.0f && !in.heating_permitted;
   const bool normal_heat_demand = in.normal_heat_demand && !zero_blocked;
   const bool extension = settings.trigger_c == 0.0f && normal_heat_demand && in.extension_heat_demand;
-  if (state.timeout_lockout && timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension,
-                                               normal_heat_demand || !in.heating_permitted)) {
+  const bool demand_or_blocked = normal_heat_demand || !in.heating_permitted;
+  if (state.timeout_lockout &&
+      timeout_released(state, in.requested_c, in.room_c, in.comfort_below_c, extension, demand_or_blocked)) {
     state.timeout_lockout = false;
     state.timeout_extension_lockout = false;
   }
