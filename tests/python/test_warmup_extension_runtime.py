@@ -158,7 +158,6 @@ namespace oq_power_house_runtime {
     oq_power_house_tick_core::FinalIntentResult final_intent(float effective_target_c, bool warming) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
       const uint32_t now_ms = clock_ms;
-      struct Config { bool ot_room_temperature_fresh, ot_room_setpoint_fresh; } config{ot_room_fresh, ot_setpoint_fresh};
       const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
       const bool intent_room_fresh = input.intent.room_fresh, intent_setpoint_fresh = input.intent.setpoint_fresh;
       const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
