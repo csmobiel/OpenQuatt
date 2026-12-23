@@ -44,6 +44,8 @@ class WarmupExtensionRuntimeTest(unittest.TestCase):
         # Check that the HP-only request is not used as the house history.
         self.assertLess(runtime.index('this->demand_state_ = demand.next;'), runtime.index(cap))
         self.assertNotIn('demand_state_', cap + seed)
+        standstill_scope = runtime[runtime.index('    const auto stopped ='):
+                                   runtime.index('    // Fresh post-command heating feedback')]
         feedback_scope = runtime[runtime.index('    const bool restart_feedback ='):
                                  runtime.index('    const bool extension_minimum_allowed =')]
         allowed_scope = runtime[runtime.index('    const bool extension_minimum_allowed ='):
@@ -114,6 +116,15 @@ struct IncidentManager {
   std::array<oq_incidents::DerivedOutputs, 2> outputs{};
   const auto& get_outputs(unsigned hp) const { return outputs[hp - 1]; }
 } oq_incident_manager;
+bool hp1_is_online = true;
+#if OQ_TOPOLOGY_DUO
+bool hp2_is_online = true;
+#endif
+namespace oq_sources {
+  struct HeatPumpReceipts { RawFloatReceipt working_mode, compressor_frequency; };
+  HeatPumpReceipts hp1, hp2;
+  uint64_t monotonic_ms() { return clock_ms; }
+}
 namespace oq_heat_intent_runtime {
   bool room_temperature_fresh(bool fresh) { return fresh; }
   bool room_setpoint_fresh(bool fresh) { return fresh; }
@@ -137,11 +148,17 @@ namespace oq_power_house_runtime {
     oq_power_house_run_extension::State run_extension_state_{
       oq_power_house_run_extension::Phase::WAIT_WARM_RESTART, 18.5f, false, false};
     bool warmup_extension_restart_ = false, warmup_extension_running_ = false;
+    bool ordinary_warmup_slew_ = false, warmup_low_load_extension_ = false;
     float warmup_request_w_ = NAN, run_ext_effective_w_ = NAN, warmup_low_load_request_w_ = NAN;
 #if OQ_POWER_HOUSE_LEARNING_TARGET
     oq_power_house::DemandEvaluationFrame demand_frame_;
 #endif
 ''' + '\n'.join(methods) + r'''
+    bool confirmed_standstill() const {
+      const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
+''' + standstill_scope + r'''
+      return ordinary_standstill;
+    }
     void observe(const oq_power_house_run_extension::Input& run_ext_input,
                  const oq_power_house_run_extension::Decision& run_ext_decision, bool physical_feedback = false) {
       const bool extension_setpoint_dropped = ext_setpoint_dropped(run_ext_input.setpoint_c);
@@ -162,8 +179,9 @@ namespace oq_power_house_runtime {
                   oq_power_house_dispatch::DispatchInput& dispatch_input, float request_limit_w = INFINITY,
                   bool water_guard_clear = true, bool protection_hold = false,
                   bool external = false, bool extension_setpoint_dropped = false,
-                  float peak_limit_w = 10000.0f, float soft_limit_w = NAN) {
+                  float peak_limit_w = 10000.0f, float soft_limit_w = NAN, float house_reference_w = NAN) {
       const float base_requested_w = run_ext_input.base_requested_w;
+      const float house_requested_w = std::isfinite(house_reference_w) ? house_reference_w : base_requested_w;
       const float room_c = room_temp_selected.state, setpoint_c = room_setpoint_selected.state;
       const int applied_total = hp1_last_applied_level + hp2_last_applied_level;
       oq_power_house_dispatch::DispatchTuning dispatch_tuning{
@@ -201,7 +219,8 @@ namespace oq_power_house_runtime {
     }
     float slew_request(const oq_power_house::DemandState& previous_demand_state,
                        const oq_power_house_dispatch::DispatchInput& dispatch_input, float minimum_viable_w,
-                       bool physical_running = true) {
+                       bool physical_running = true, bool ordinary_standstill = false,
+                       float outside_c = -4.0f) {
       const auto input = normal_start_input(clock_ms, ot_room_fresh, ot_setpoint_fresh, true);
       const auto start_preparation = oq_power_house_tick_core::prepare_start(
           input, intent_state_, oq_warmup_runtime::runtime(), input.intent.setpoint_c, 0.0f, true, input.intent.room_c, 0.1f);
@@ -212,11 +231,12 @@ namespace oq_power_house_runtime {
           input.intent, effective_target_c, warming, 0.0f, physical_running ? 1 : 0, intent_state_).decision;
       assert(warming);
       const float intent_room_c = input.intent.room_c, intent_setpoint_c = input.intent.setpoint_c;
+      const bool intent_room_fresh = input.intent.room_fresh, support_run = false;
       const int retained_hp1 = hp1_last_applied_level, retained_hp2 = hp2_last_applied_level;
       const int applied_total = retained_hp1 + retained_hp2;
       std::array<oq_compressor_feedback::Snapshot, 2> feedback{};
       feedback[0].actual_hz = physical_running ? 30 : 0;
-      const oq_power_house::DemandInput demand_input{clock_ms, -4.0f, -10.0f, 13.0f, 7460.0f,
+      const oq_power_house::DemandInput demand_input{clock_ms, outside_c, -10.0f, 13.0f, 7460.0f,
           input.intent.room_c, effective_target_c, NAN, 1.0f, false};
       const oq_power_house::DemandTuning demand_tuning{0.0f, 3000.0f, 0.2f, 0.2f, 20.0f, 10.0f, 0.2f};
       auto demand = oq_power_house::decide_demand(demand_input, demand_tuning, previous_demand_state);
@@ -607,6 +627,68 @@ int main() {
   ++clock_ms;
   owner_tick();
   assert(std::fabs(warmup.offset() - 0.2f) < 0.0001f);
+
+  // Ordinary zero-trigger start after a long pause: the real target is 20 C,
+  // but the initial warmup target is room + 0.1 C. The old 5.4 kW demand
+  // must not be inherited by the HP slew. The house history remains intact.
+  warmup = {};
+  ph = {};
+  ph.run_extension_state_ = {};
+  ph_run_extension_enabled.state = false;
+  hp1_last_applied_level = hp2_last_applied_level = 0;
+  oq_control_mode_code = 1;
+  room_temp_selected.state = 18.72f;
+  room_setpoint_selected.state = 20.0f;
+  ph.intent_state_ = ph.warmup_demand(clock_ms, true, true).decision.next;
+  clock_ms += 10000U;
+  owner_tick();
+  const oq_power_house::DemandState stale{5400.0f, clock_ms - 10000U, 0.0f};
+  assert(warmup.active() && warmup.offset() == 0.0f);
+  assert(!ph.confirmed_standstill());
+  for (auto& output : oq_incident_manager.outputs) {
+    output = {};
+    output.link_state = oq_incidents::LinkState::HEALTHY;
+    output.stop_confirmed = true;
+  }
+  for (auto* hp : {&oq_sources::hp1, &oq_sources::hp2}) {
+    hp->working_mode.observe(0.0f, clock_ms, true);
+    hp->compressor_frequency.observe(0.0f, clock_ms, true);
+  }
+  assert(ph.confirmed_standstill());
+  oq_sources::hp1.compressor_frequency.observe(0.0f, clock_ms - 30001U, true);
+  assert(!ph.confirmed_standstill());
+  oq_sources::hp1.compressor_frequency.observe(0.0f, clock_ms, true);
+  oq_incident_manager.outputs[0].stop_confirmation_pending = true;
+  assert(!ph.confirmed_standstill());
+  oq_incident_manager.outputs[0].stop_confirmation_pending = false;
+  hp1_last_applied_level = 1;
+  assert(!ph.confirmed_standstill());
+  hp1_last_applied_level = 0;
+#if OQ_TOPOLOGY_DUO
+  hp2_is_online = false;
+  assert(!ph.confirmed_standstill());
+  hp2_is_online = true;
+#endif
+  assert(ph.confirmed_standstill());
+  assert(ph.slew_request(stale, candidates, 2060.0f, false, false, 6.5f) > 5000.0f);
+  const float gentle = ph.slew_request(stale, candidates, 2060.0f, false, true, 6.5f);
+  assert(gentle > 1900.0f && gentle < 2500.0f);
+  assert(ph.ordinary_warmup_slew_ && stale.last_w == 5400.0f);
+  clock_ms += 10000U;
+  const oq_power_house::DemandState still_stale{5400.0f, clock_ms - 10000U, 0.0f};
+  assert(ph.slew_request(still_stale, candidates, 2060.0f, false, true, 6.5f) < 2500.0f);
+  ext::Input ordinary{false, false, true, true, 18.72f, 20.0f, gentle, 2060.0f, 1, 1.0f, false};
+  auto ordinary_decision = ext::evaluate(ordinary, {0.4f, 0.2f, 0.2f}, ph.run_extension_state_);
+  assert(ph.request(ordinary, ordinary_decision, candidates, 10000.0f, true, false, false, false,
+                    10000.0f, NAN, 5400.0f) == gentle);
+  assert(ph.low_load_request_w(gentle) == 5400.0f);  // Extension disabled.
+  assert(ph.request(ordinary, ordinary_decision, candidates, 0.0f, true, false, false, false,
+                    10000.0f, NAN, 5400.0f) == 0.0f);
+  assert(!ph.ordinary_warmup_slew_ && std::isnan(ph.warmup_request_w_));
+  assert(ph.low_load_request_w(0.0f) == 0.0f);
+  // A fresh qualified standstill can re-seed after a zero ceiling.
+  assert(ph.slew_request(still_stale, candidates, 2060.0f, false, true, 6.5f) < 2500.0f);
+  assert(ph.ordinary_warmup_slew_);
 }
 '''
         with tempfile.TemporaryDirectory(prefix='openquatt-warmup-extension-') as tmp:
