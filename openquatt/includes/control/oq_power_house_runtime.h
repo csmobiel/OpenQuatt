@@ -278,6 +278,7 @@ class Runtime {
     }
     this->restore_boot_demand_(demand_input, demand_tuning, config);
     // Temporary targets must not build comfort memory for the final target.
+    const bool new_warmup = warming && !this->was_warming_;
     if (!warming || !this->was_warming_) this->warmup_normal_demand_state_ = this->demand_state_;
     if (warming || this->was_warming_) this->demand_state_.comfort_memory_c = 0.0f;
     this->was_warming_ = warming;
@@ -540,6 +541,18 @@ class Runtime {
                               : diagnostics::WarmupPath::FALLING;
     } else
       this->warmup_request_w_ = NAN;
+    // A new zero-trigger session from standstill must not inherit the old
+    // high request. Keep the ordinary start reference and all downstream caps.
+    if (new_warmup && id(oq_warmup_trigger_c).state == 0.0f && applied_total == 0 &&
+        !support_run && !start_preparation.normal.extension_eligible && intent.fast_start && demand.valid &&
+        extension_minimum_allowed && std::isfinite(minimum_viable_w) && minimum_viable_w > 0.0f) {
+      const auto fresh = oq_power_house::decide_demand(demand_input, demand_tuning, {},
+                                                       {warmup.boost_baseline_c, minimum_viable_w});
+      if (fresh.valid && !fresh.external) {
+        requested_w = std::max(fresh.requested_w, minimum_viable_w);
+        this->warmup_request_w_ = requested_w;
+      }
+    }
     if (warming) demand.next.comfort_memory_c = 0.0f;
     this->demand_state_ = demand.next;
     id(oq_phouse_last_ms) = demand.next.last_ms;
